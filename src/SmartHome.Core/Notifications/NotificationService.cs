@@ -1,38 +1,29 @@
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SmartHome.Core.Common;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using SmartHome.Core.Home;
 using SmartHome.Core.Menu;
 using System.Globalization;
-using System.Threading.Channels;
 
 namespace SmartHome.Core.Notifications;
 
-/// <summary>
-/// Where the notifications go: Telegram now, other targets (an app, mail) are more implementations. Every notification
-/// that is not turned off goes to every channel, each with its own queue; the channel decides how to show it (where,
-/// with or without a sound, what to do with the buttons). Not the log: the log is files for diagnostics.
-/// </summary>
-public interface INotificationChannel
-{
-    /// <summary> For the logs. </summary>
-    string Name { get; }
-
-    Task SendAsync(Notification notification, CancellationToken cancellationToken);
-}
-
 /// <param name="Buttons"> Menu buttons under the text, one per row: the owner acts on the notification right away. </param>
 /// <param name="Silent"> Delivered without a sound. </param>
-public sealed record Notification(string Text, NotificationCategory Category, IReadOnlyList<MenuButton> Buttons, bool Silent);
+/// <param name="Time"> When it happened. </param>
+public sealed record Notification(string Text, NotificationCategory Category, IReadOnlyList<MenuButton> Buttons, bool Silent, DateTimeOffset Time)
+{
+    /// <summary> Sent again when the channel is down: the categories that cannot be turned down. </summary>
+    public bool IsImportant => !NotificationPreferences.Adjustable.Contains(Category);
+}
 
 /// <summary>
 /// The owner learns about every request of the controllers and every command of the rules, as in <c>master</c>, and
 /// of the automations - each in its category, sent as the owner chose for it (<see cref="NotificationPreferences"/>).
 /// Repeats of a leak sensor are counted, not sent one by one (<see cref="NotificationBursts"/>).
 /// </summary>
-internal sealed class NotificationService(NotificationQueue queue, NotificationBursts bursts, HomeModel home, HouseClock clock, NotificationPreferences preferences)
+internal sealed class NotificationService(NotificationQueue queue, NotificationBursts bursts, HomeModel home, HouseClock clock, NotificationPreferences preferences,
+                                          IOptions<NotificationSettings> settings)
     : IHomeEventHandler
 {
     public Task HandleAsync(HomeEvent homeEvent, CancellationToken cancellationToken)
@@ -54,7 +45,7 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
     {
         var category = Category(homeEvent);
         var mode = preferences.ModeOf(category);
-        return mode == NotificationMode.Off ? null : new Notification(text, category, Buttons(homeEvent), Silent: mode == NotificationMode.Silent);
+        return mode == NotificationMode.Off ? null : new Notification(text, category, Buttons(homeEvent), Silent: mode == NotificationMode.Silent, clock.Now);
     }
 
     /// <summary> Events of a leak sensor: the key of its burst and the line for the repeats. </summary>
@@ -76,7 +67,7 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
         DeviceEventReceived {Kind: DeviceEventKind.Unknown} => NotificationCategory.System,
         DeviceEventReceived {Kind: DeviceEventKind.Meter} => NotificationCategory.Meters,
         DeviceEventReceived => NotificationCategory.Events,
-        ValveCommandExecuted or CleaningStarted or LeakHeldBack or CleaningEnded => NotificationCategory.Security,
+        ValveCommandExecuted or CleaningStarted or LeakHeldBack or LeakSensorChecked or ValveNotClosed or LeakFound => NotificationCategory.Security,
         RuleCommandExecuted {Outcome: CommandOutcome.Sent {Result.IsSuccess: false}} => NotificationCategory.System,
         RuleCommandExecuted => NotificationCategory.Events,
         AutomationCommandExecuted {Outcome: CommandOutcome.Sent {Result.IsSuccess: false}} => NotificationCategory.System,
@@ -95,21 +86,43 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
         ServerProblem x => $"⚠️ {x.Text}",
         CleaningStarted x => $"🧽 {x.Valve.Name}: cleaning until {Time(x.Until)}, the leak sensor does not close the valves",
         LeakHeldBack x => $"🚨 {x.Sensor.Name} fired during the cleaning — {x.Valve.Name} not closed",
-        CleaningEnded {End: CleaningEnd.SensorDry} x => $"🧽 {x.Valve.Name}: cleaning over, the leak sensor closes the valves again",
-        CleaningEnded {End: CleaningEnd.SensorWet} x => $"🚨 {x.Valve.Name}: cleaning over, the leak sensor is still wet — closing the valves",
-        CleaningEnded x => $"⚠️ {x.Valve.Name}: cleaning over, the leak sensor could not be read — check it: a sensor still wet does not close the valves",
+        LeakSensorChecked {Sensor: SensorCheck.Dry} x => $"🧽 {x.Valve.Name}: cleaning over, the leak sensor closes the valves again",
+        LeakSensorChecked {Sensor: SensorCheck.Wet} x => $"🚨 {x.Valve.Name}: the leak sensor is wet — closing the valves",
+        LeakSensorChecked x => $"⚠️ {x.Valve.Name}: cleaning over, the leak sensor could not be read — check it: a sensor still wet does not close the valves",
+        ValveNotClosed x => $"🚨 {x.Valve.Name} is NOT closed, the leak sensor is wet: {x.Reason}. Close the water by hand; the server goes on trying",
+        LeakFound when !settings.Value.HealthEnabled => null,
+        LeakFound x => $"🚨 {x.Sensor.Name} is wet, and it has not been reported: the server, the controller or the network was down. Check the bathroom and {x.Valve.Name}",
+        AutomationGaveUp x => $"⚠️ {x.Origin} → {x.Target.Name}: {Texts.Of(x.Command)} not done, given up after {Texts.Duration(x.Late)}: the controller did not answer",
+        StorageUnavailable x => $"⚠️ The database does not save: {x.Error}. The server works from memory; what changes now is forgotten with a restart",
+        StorageAvailable x => $"✅ The database saves again, after {Texts.Duration(x.Outage)}",
         DelayedActionDropped x => $"⚠️ {x.Origin}: {x.Action} not done, {Texts.Duration(x.Late)} late (the server was down)",
+        DeviceUnavailable or DeviceAvailable or ServerStarted when !settings.Value.HealthEnabled => null,
+        DeviceUnavailable x => $"⚠️ {x.Device.Name} does not answer: {x.Error}. Check its power and network{(x.Device.GuardsLeaks ? " — the leak protection runs on it" : "")}",
+        DeviceAvailable x => $"✅ {x.Device.Name} answers again, after {Texts.Duration(x.Outage)}",
+        ServerStarted {Crashes: > 0} x => $"⚠️ Server started again, version {x.Version}: the previous run did not stop normally (a crash or a power cut)"
+                                          + (x.Crashes > 1 ? $", {x.Crashes} times since the last message" : ""),
+        ServerStarted x => $"🟢 Server started, version {x.Version}{(x.Downtime is { } downtime ? $", was down {Texts.Duration(downtime)}" : "")}",
         MeterReadingEntered x => $"✏️ {x.Meter.Name}: {Reading(x.Meter, x.Reading)} entered{(x.Previous is { } previous ? $", was {Reading(x.Meter, previous)}" : "")}",
         MeterCounterReset x => $"⚠️ {x.Meter.Name}: the counter of the input went back from {x.From} to {x.To} without a restart of the controller the server saw — counted as one, "
                                + "the pulses before it may be lost; check the reading by the dial",
         _ => null,
     };
 
-    /// <summary> A leak held back: closing the valves is one press away (with the usual confirmation). </summary>
-    private IReadOnlyList<MenuButton> Buttons(HomeEvent homeEvent) =>
-        homeEvent is LeakHeldBack x && home.FindValveItem(x.Valve, ValveCommand.Close) is var (page, item)
-            ? [new MenuButton(item.Text, new MenuAction.AskValve(page.Id, x.Valve.Id, ValveCommand.Close))]
+    /// <summary> A leak the controller has not dealt with: closing the valves is one press away (with the usual confirmation). </summary>
+    private IReadOnlyList<MenuButton> Buttons(HomeEvent homeEvent)
+    {
+        var valve = homeEvent switch
+        {
+            LeakHeldBack x => x.Valve,
+            LeakFound x => x.Valve,
+            ValveNotClosed x => x.Valve,
+            _ => null,
+        };
+
+        return valve != null && home.FindValveItem(valve, ValveCommand.Close) is var (page, item)
+            ? [new MenuButton(item.Text, new MenuAction.AskValve(page.Id, valve.Id, ValveCommand.Close))]
             : [];
+    }
 
     private string Time(DateTimeOffset time) => clock.ToLocal(time).ToString("HH:mm", CultureInfo.InvariantCulture);
 
@@ -133,52 +146,4 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
         CommandOutcome.Withheld {Reason: WithheldReason.SkippedOnce} => "skipped once from the menu",
         _ => outcome.ToString(),
     };
-}
-
-/// <summary>
-/// Notifications wait for delivery here, a queue per channel, apart from the event bus: a slow or unreachable channel
-/// holds up neither the other handlers nor the other channels. When a channel is down for long, its oldest messages are
-/// dropped instead of piling up.
-/// </summary>
-internal sealed class NotificationQueue
-{
-    public const int Capacity = 1000;
-
-    public NotificationQueue(IEnumerable<INotificationChannel> channels, ILogger<NotificationQueue> logger)
-    {
-        Outboxes = channels.Select(x => new Outbox(x, Channel.CreateBounded<Notification>(
-                                                          new BoundedChannelOptions(Capacity) {FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true},
-                                                          dropped => logger.LogWarning("Notification dropped, the queue of {Channel} is full: {Text}", x.Name, dropped.Text))))
-                           .ToList();
-    }
-
-    public IReadOnlyList<Outbox> Outboxes { get; }
-
-    public void Enqueue(Notification notification)
-    {
-        foreach (var outbox in Outboxes)
-            outbox.Queue.Writer.TryWrite(notification);
-    }
-
-    public sealed record Outbox(INotificationChannel Channel, Channel<Notification> Queue);
-}
-
-internal sealed class NotificationSender(NotificationQueue queue, ILogger<NotificationSender> logger) : BackgroundService
-{
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(queue.Outboxes.Select(x => SendAsync(x, stoppingToken)));
-
-    private async Task SendAsync(NotificationQueue.Outbox outbox, CancellationToken stoppingToken)
-    {
-        await foreach (var notification in outbox.Queue.Reader.ReadAllAsync(stoppingToken))
-        {
-            try
-            {
-                await outbox.Channel.SendAsync(notification, stoppingToken);
-            }
-            catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
-            {
-                logger.LogError(e, "Notification not sent to {Channel}: {Text}", outbox.Channel.Name, notification.Text);
-            }
-        }
-    }
 }

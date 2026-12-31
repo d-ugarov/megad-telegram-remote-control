@@ -23,7 +23,7 @@ internal static partial class AutomationOptionsValidator
                 errors.Add($"Automation id '{Automation.AutoOffId}' is reserved for AutoOffAfter of the switches");
             else if (!ids.Add(automation.Id))
                 errors.Add($"{prefix} is declared twice");
-            else if (MenuAction.ByteLength(new MenuAction.ToggleAutomation(automation.Id)) > MenuAction.MaxLength)
+            else if (MenuAction.ByteLength(new MenuAction.SwitchAutomation(automation.Id, IsOn: true)) > MenuAction.MaxLength)
                 errors.Add($"{prefix}: the id is too long for a Telegram button (64 bytes)");
 
             if (string.IsNullOrWhiteSpace(automation.Name))
@@ -80,12 +80,13 @@ internal static partial class AutomationOptionsValidator
         foreach (var condition in rule.Conditions)
         {
             var kinds = (condition.Entity != null || condition.Is != null ? 1 : 0) +
+                        (condition.NotScheduled != null ? 1 : 0) +
                         (condition.PreviousStateLongerThan != null ? 1 : 0) +
                         (condition.PreviousStateNotLongerThan != null ? 1 : 0);
 
             if (kinds != 1)
             {
-                errors.Add($"{prefix}: a condition is one of: Entity + Is, PreviousStateLongerThan, PreviousStateNotLongerThan");
+                errors.Add($"{prefix}: a condition is one of: Entity + Is, NotScheduled, PreviousStateLongerThan, PreviousStateNotLongerThan");
                 continue;
             }
 
@@ -94,6 +95,13 @@ internal static partial class AutomationOptionsValidator
                 ValidateState(condition.Entity ?? "", "condition", prefix, entities, errors);
                 if (condition.Is == null)
                     errors.Add($"{prefix}: condition '{condition.Entity}' needs Is (On or Off)");
+                continue;
+            }
+
+            if (condition.NotScheduled is { } notScheduled)
+            {
+                if (!scheduledKeys.Contains(notScheduled))
+                    errors.Add($"{prefix}: NotScheduled '{notScheduled}': no automation schedules this key");
                 continue;
             }
 

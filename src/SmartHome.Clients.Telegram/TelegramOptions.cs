@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using SmartHome.Core.Notifications;
+using System.Text.RegularExpressions;
 
 namespace SmartHome.Clients.Telegram;
 
@@ -22,6 +23,9 @@ public sealed class TelegramOptions
     /// </summary>
     public Dictionary<string, int> NotificationTopics { get; init; } = [];
 
+    /// <summary> A notification not answered in this time is sent again (an important one) or lost: a stalled proxy must not hold up the next ones. </summary>
+    public TimeSpan SendTimeout { get; init; } = TimeSpan.FromSeconds(15);
+
     public TelegramProxyOptions? Proxy { get; init; }
 
     /// <summary> Local runs: Telegram is never contacted, the menu is available at <c>/debug/menu</c>. </summary>
@@ -35,7 +39,7 @@ public sealed class TelegramProxyOptions
     public string? Password { get; init; }
 }
 
-internal sealed class TelegramOptionsValidator : IValidateOptions<TelegramOptions>
+internal sealed partial class TelegramOptionsValidator : IValidateOptions<TelegramOptions>
 {
     public ValidateOptionsResult Validate(string? name, TelegramOptions options)
     {
@@ -46,6 +50,8 @@ internal sealed class TelegramOptionsValidator : IValidateOptions<TelegramOption
 
         if (!options.UseFakeBot && string.IsNullOrWhiteSpace(options.BotToken))
             errors.Add("Telegram:BotToken is required (or Telegram:UseFakeBot for local runs)");
+        else if (!options.UseFakeBot && !TokenFormat().IsMatch(options.BotToken))
+            errors.Add("Telegram:BotToken does not look like a token of a bot: digits, a colon, letters and digits");
 
         // master always notified the owner; a forgotten setting must not switch that off silently.
         if (!options.UseFakeBot && options.NotificationChatId == null)
@@ -59,9 +65,15 @@ internal sealed class TelegramOptionsValidator : IValidateOptions<TelegramOption
                 errors.Add($"Telegram:NotificationTopics:{category}: the topic id must be positive");
         }
 
+        if (options.SendTimeout <= TimeSpan.Zero)
+            errors.Add("Telegram:SendTimeout must be positive");
+
         if (options.Proxy != null && !Uri.TryCreate(options.Proxy.Address, UriKind.Absolute, out _))
             errors.Add("Telegram:Proxy:Address must be a URL");
 
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
+
+    [GeneratedRegex(@"^\d+:[\w-]+$")]
+    private static partial Regex TokenFormat();
 }

@@ -21,6 +21,11 @@ public sealed class FakeNetwork : HttpMessageHandler
 
     public FakeTelegramApi Telegram { get; } = new();
 
+    private int deviceRequests;
+
+    /// <summary> Requests to the controllers, answered or not. </summary>
+    public int DeviceRequests => Volatile.Read(ref deviceRequests);
+
     public List<string> UnexpectedRequests { get; } = [];
 
     /// <summary> Runs before a request to a controller is answered, e.g. to hold it until the server stops. </summary>
@@ -59,6 +64,7 @@ public sealed class FakeNetwork : HttpMessageHandler
 
         if (devicesByHost.TryGetValue(host, out var device))
         {
+            Interlocked.Increment(ref deviceRequests);
             if (BeforeDeviceAnswers is { } hook)
                 await hook(device, cancellationToken);
             return device.Handle(request);

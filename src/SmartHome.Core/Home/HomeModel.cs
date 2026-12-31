@@ -26,7 +26,7 @@ public sealed class HomeModel
     {
         var plain = options.Entities
                            .Where(x => x.Type != EntityType.Group)
-                           .Select(x => new Entity(x.Id, x.Name, x.Type!.Value, Icons(x)) {AutoOffAfter = x.AutoOffAfter, Meter = Meter(x)})
+                           .Select(x => new Entity(x.Id, x.Name, x.Type!.Value, Icons(x)) {AutoOffAfter = x.AutoOffAfter, ConfirmOff = x.ConfirmOff, Meter = Meter(x)})
                            .ToDictionary(x => x.Id);
 
         Entities = options.Entities
@@ -175,6 +175,7 @@ public sealed class HomeModel
     private AutomationCondition CreateCondition(AutomationConditionOptions options) => options switch
     {
         {Entity: { } entity, Is: { } state} => new AutomationCondition.StateIs(entitiesById[entity], state),
+        {NotScheduled: { } key} => new AutomationCondition.NotScheduled(key),
         {PreviousStateLongerThan: { } duration} => new AutomationCondition.PreviousStateLongerThan(duration),
         {PreviousStateNotLongerThan: { } duration} => new AutomationCondition.PreviousStateNotLongerThan(duration),
         _ => throw new InvalidOperationException("Invalid automation condition: the options are validated at startup"),

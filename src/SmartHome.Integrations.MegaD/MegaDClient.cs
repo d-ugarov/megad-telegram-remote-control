@@ -14,8 +14,12 @@ internal sealed class MegaDClient(IHttpClientFactory httpClientFactory, IOptions
     private readonly ConcurrentDictionary<string, SemaphoreSlim> locks = new();
 
     /// <summary> <c>cmd=all</c>: states of all ports, the index is the port number (<c>ON</c>, <c>OFF</c>, <c>OFF/12</c>, ...). </summary>
-    public async Task<string[]> ReadAllAsync(MegaDController controller, CancellationToken cancellationToken) =>
-        (await SendAsync(controller, "cmd=all", cancellationToken)).Trim().Split(';');
+    /// <param name="portCount"> The ports the server knows: an answer with fewer is not of a working controller. </param>
+    public async Task<string[]> ReadAllAsync(MegaDController controller, int portCount, CancellationToken cancellationToken)
+    {
+        var ports = (await SendAsync(controller, "cmd=all", cancellationToken)).Trim().Split(';');
+        return ports.Length >= portCount ? ports : throw new InvalidDataException($"an unexpected answer: {ports.Length} ports of {portCount}");
+    }
 
     /// <summary> <c>cmd=P:V</c>: 0 - off, 1 - on, 2 - toggle. </summary>
     public Task SetAsync(MegaDController controller, int port, int value, CancellationToken cancellationToken) =>
@@ -40,6 +44,10 @@ internal sealed class MegaDClient(IHttpClientFactory httpClientFactory, IOptions
             response.EnsureSuccessStatusCode();
 
             return await response.Content.ReadAsStringAsync(timeout.Token);
+        }
+        catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"no answer in {options.Value.RequestTimeout.TotalSeconds:0.#} s", e);
         }
         finally
         {

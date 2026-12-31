@@ -4,8 +4,11 @@ namespace SmartHome.Core.Automations;
 
 /// <summary> Something to do later; the key is unique, scheduling the same key again replaces the action. </summary>
 /// <param name="AutomationId"> The automation it belongs to (<see cref="Automation.AutoOffId"/> for the auto-off). </param>
-public sealed record DelayedAction(string Key, DateTimeOffset Due, string AutomationId, DelayedWork Work)
+/// <param name="FailedSince"> A command that did not get through, sent again: when it failed first; null - not a repeat. </param>
+public sealed record DelayedAction(string Key, DateTimeOffset Due, string AutomationId, DelayedWork Work, DateTimeOffset? FailedSince = null)
 {
+    public static string RetryKey(Entity entity) => $"retry:{entity.Id}";
+
     public static string AutoOffKey(Entity entity) => $"auto_off:{entity.Id}";
 
     public bool Targets(Entity entity) => Work switch

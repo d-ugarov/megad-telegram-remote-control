@@ -36,6 +36,9 @@ public sealed class FakeMegaD
     /// <summary> Controller does not answer: requests fail as if the network is down. </summary>
     public bool IsOffline { get; set; }
 
+    /// <summary> Answered to <c>cmd=all</c> instead of the ports. </summary>
+    public string? Garbage { get; set; }
+
     public int StatusRequests { get; private set; }
 
     public void Reset()
@@ -44,6 +47,7 @@ public sealed class FakeMegaD
         {
             ports = snapshot.ToArray();
             IsOffline = false;
+            Garbage = null;
             StatusRequests = 0;
         }
     }
@@ -89,7 +93,7 @@ public sealed class FakeMegaD
             {
                 case "all":
                     StatusRequests++;
-                    return Text(string.Join(";", ports));
+                    return Text(Garbage ?? string.Join(";", ports));
                 case "get" when int.TryParse(pt, out var port):
                     return Text(ports[port]);
                 case "d" when int.TryParse(pt, out var input):

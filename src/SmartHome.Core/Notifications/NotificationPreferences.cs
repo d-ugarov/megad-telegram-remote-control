@@ -18,7 +18,7 @@ public enum NotificationCategory
 
     Meters,
 
-    /// <summary> Restarts of the controllers, the server not fully working, commands that failed. </summary>
+    /// <summary> Controllers restarted or not answering, starts of the server, the server not fully working, commands that failed. </summary>
     System,
 }
 
@@ -46,9 +46,6 @@ public sealed class NotificationPreferences(IHomeStorage storage, IOptions<Notif
     private readonly Lock sync = new();
     private readonly Dictionary<NotificationCategory, NotificationMode> modes = [];
 
-    // One change at a time with its write: two quick presses are saved in the order they were made.
-    private readonly SemaphoreSlim changes = new(1, 1);
-
     public bool IsAvailable => settings.Value.CategoriesEnabled;
 
     public NotificationMode ModeOf(NotificationCategory category)
@@ -61,25 +58,17 @@ public sealed class NotificationPreferences(IHomeStorage storage, IOptions<Notif
     }
 
     /// <summary> Kept in memory when the storage fails: works until the restart. </summary>
-    public async Task SetAsync(NotificationCategory category, NotificationMode mode, CancellationToken cancellationToken)
+    public async Task SetAsync(NotificationCategory category, NotificationMode mode)
     {
         if (!IsAvailable || !Adjustable.Contains(category))
             throw new InvalidOperationException($"Notifications of {category} cannot be changed");
 
-        await changes.WaitAsync(cancellationToken);
-        try
-        {
-            lock (sync)
-                modes[category] = mode;
+        lock (sync)
+            modes[category] = mode;
 
-            logger.LogInformation("Notifications of {Category}: {Mode}", category, mode);
-            await InvokeOperations.InvokeAsync(logger, $"Save the notifications of {category}",
-                                               () => storage.SaveSettingAsync(Key(category), mode == NotificationMode.On ? null : mode.ToString(), CancellationToken.None));
-        }
-        finally
-        {
-            changes.Release();
-        }
+        logger.LogInformation("Notifications of {Category}: {Mode}", category, mode);
+        await InvokeOperations.InvokeAsync(logger, $"Save the notifications of {category}",
+                                           () => storage.SaveSettingAsync(Key(category), mode == NotificationMode.On ? null : mode.ToString(), CancellationToken.None));
     }
 
     /// <summary> Also when <see cref="IsAvailable"/> is off: turned on again, the categories are as the owner left them. </summary>

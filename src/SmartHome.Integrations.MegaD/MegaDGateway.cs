@@ -1,17 +1,23 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using SmartHome.Core.Common;
 using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 
 namespace SmartHome.Integrations.MegaD;
 
-internal sealed class MegaDGateway(MegaDBindings bindings, MegaDClient client, IOptions<MegaDOptions> options, ILogger<MegaDGateway> logger) : IDeviceGateway
+internal sealed class MegaDGateway(MegaDBindings bindings, MegaDClient client, DeviceAvailability availability, ILogger<MegaDGateway> logger) : IDeviceGateway
 {
     /// <summary> <c>cnt</c> of an input: 0..65535, round. </summary>
     public const int CounterModulus = 65536;
 
-    public async Task<IReadOnlyDictionary<string, EntityValue>> ReadAsync(IReadOnlyCollection<Entity> entities, CancellationToken cancellationToken)
+    /// <summary>
+    /// Meter inputs are in the P&amp;R mode: the counter steps on the closing and on the opening of the contact (the request log,
+    /// 2026-10-11: closing - odd <c>cnt</c>, opening - the next, even one).
+    /// </summary>
+    private const int CountsPerPulse = 2;
+
+    public async Task<IReadOnlyDictionary<string, EntityValue>> ReadAsync(IReadOnlyCollection<Entity> entities, CancellationToken cancellationToken,
+                                                                              bool skipUnavailable = false)
     {
         var result = new Dictionary<string, EntityValue>();
 
@@ -20,18 +26,51 @@ internal sealed class MegaDGateway(MegaDBindings bindings, MegaDClient client, I
                                       .Where(x => x.Controller != null)
                                       .GroupBy(x => x.Controller!))
         {
-            var read = await InvokeOperations.InvokeAsync(logger, $"Read {group.Key.Name}", () => client.ReadAllAsync(group.Key, cancellationToken));
-            if (!read.IsSuccess)
+            if (skipUnavailable && availability.IsDown(bindings.InfoOf(group.Key)))
+                continue;
+
+            if (await TryReadAllAsync(group.Key, cancellationToken) is not { } ports)
                 continue;
 
             foreach (var (entity, _) in group)
             {
-                if (Parse(entity, read.Data!) is { } value)
+                if (Parse(entity, ports) is { } value)
                     result[entity.Id] = value;
             }
         }
 
         return result;
+    }
+
+    /// <returns> Null - the controller did not answer: logged and reported by <see cref="DeviceAvailability"/>. </returns>
+    private async Task<string[]?> TryReadAllAsync(MegaDController controller, CancellationToken cancellationToken)
+    {
+        try
+        {
+            string[]? ports = null;
+            await AskAsync(controller, async () => ports = await client.ReadAllAsync(controller, bindings.PortCountOf(controller), cancellationToken), cancellationToken);
+            return ports;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task AskAsync(MegaDController controller, Func<Task> request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await request();
+            availability.Answered(bindings.InfoOf(controller));
+        }
+        catch (Exception e)
+        {
+            // Given up by the caller (a stop of the server): says nothing about the controller.
+            if (!cancellationToken.IsCancellationRequested)
+                availability.Failed(bindings.InfoOf(controller), e);
+            throw;
+        }
     }
 
     public Task<OperationResult> SwitchAsync(Entity entity, SwitchCommand command, CancellationToken cancellationToken)
@@ -47,8 +86,12 @@ internal sealed class MegaDGateway(MegaDBindings bindings, MegaDClient client, I
             _ => throw new NotSupportedException($"Command {command}"),
         };
 
+        // "Everything off" is a dozen commands: the ones for a controller without power must not hold up the others.
+        if (availability.IsDown(bindings.InfoOf(binding.Controller)))
+            return Task.FromResult(OperationResult.Failed($"{binding.Controller.Name} does not answer"));
+
         return InvokeOperations.InvokeAsync(logger, $"{binding.Controller.Name} {binding.Port}:{value} ({entity.Id})",
-                                            () => client.SetAsync(binding.Controller, binding.Port, value, cancellationToken));
+                                            () => AskAsync(binding.Controller, () => client.SetAsync(binding.Controller, binding.Port, value, cancellationToken), cancellationToken));
     }
 
     public Task<OperationResult> RunValveAsync(Entity valve, ValveCommand command, CancellationToken cancellationToken)
@@ -58,13 +101,18 @@ internal sealed class MegaDGateway(MegaDBindings bindings, MegaDClient client, I
 
         var input = binding.InputOf(command);
         return InvokeOperations.InvokeAsync(logger, $"{binding.Controller.Name} pt={input}&cmd=d ({valve.Id} {command})",
-                                            () => client.RunScenarioAsync(binding.Controller, input, cancellationToken));
+                                            () => AskAsync(binding.Controller, () => client.RunScenarioAsync(binding.Controller, input, cancellationToken), cancellationToken));
     }
 
     public Entity? LeakSensorOf(Entity valve) => bindings.LeakSensorOf(valve);
 
+    public DeviceInfo? DeviceOf(Entity entity) => bindings.ControllerOf(entity) is { } controller ? bindings.InfoOf(controller) : null;
+
+    public IReadOnlyList<Entity> ValvesOnTheDeviceOf(Entity valve) =>
+        bindings.ControllerOf(valve) is { } controller ? bindings.EntitiesOf(controller).Where(x => x.Type == EntityType.Valve).ToList() : [valve];
+
     public PulseCounter? CounterOf(Entity meter) =>
-        meter.Type == EntityType.Meter && bindings.FindPort(meter) != null ? new PulseCounter(CounterModulus, options.Value.MeterCountsPerPulse) : null;
+        meter.Type == EntityType.Meter && bindings.FindPort(meter) != null ? new PulseCounter(CounterModulus, CountsPerPulse) : null;
 
     private EntityValue? Parse(Entity entity, string[] ports)
     {

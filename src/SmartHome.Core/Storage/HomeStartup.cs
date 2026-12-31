@@ -4,19 +4,19 @@ using SmartHome.Core.Automations;
 using SmartHome.Core.Common;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
+using SmartHome.Core.Health;
 using SmartHome.Core.Home;
 using SmartHome.Core.Meters;
 using SmartHome.Core.Notifications;
 using SmartHome.Core.State;
-using SmartHome.Core.Valves;
 using System.Threading.Channels;
 
 namespace SmartHome.Core.Storage;
 
 /// <summary>
 /// Before anything else starts: the storage is created or upgraded, the state saved before the restart is back (so "on
-/// since" survives it), automations load what they scheduled, the cleanings of bathrooms, the notifications chosen by the
-/// owner and the readings of the meters are back. After everything has stopped: the state is saved.
+/// since" survives it), automations load what they scheduled, the notifications chosen by the owner and the readings of the
+/// meters are back. After everything has stopped: the state is saved.
 /// <para>
 /// The house does not depend on the storage: when it cannot be opened (full disk, rights, a broken file) the server
 /// works as <c>master</c> did - with the state in memory - and the owner is told.
@@ -27,9 +27,9 @@ internal sealed class HomeStartup(
     HomeModel home,
     HomeState state,
     AutomationEngine automations,
-    CleaningService cleaning,
     NotificationPreferences notifications,
     MeterService meters,
+    ServerRunService run,
     HomeEventBus events,
     ILogger<HomeStartup> logger) : IHostedLifecycleService
 {
@@ -40,6 +40,7 @@ internal sealed class HomeStartup(
     {
         var result = await InvokeOperations.InvokeAsync(logger, "Open the database", () => RestoreAsync(cancellationToken));
         cancellationToken.ThrowIfCancellationRequested();
+        await run.StartedAsync(storageAvailable: result.IsSuccess, cancellationToken);
 
         if (!result.IsSuccess)
         {
@@ -53,22 +54,36 @@ internal sealed class HomeStartup(
     {
         await storage.InitializeAsync(cancellationToken);
 
+        // Each on its own: whatever is wrong with one, the rest is restored.
+        await PartAsync("the state of the switches", () => RestoreStatesAsync(cancellationToken));
+        if (!await PartAsync("the automations", () => automations.LoadAsync(fromStorage: true, cancellationToken)))
+            await automations.LoadAsync(fromStorage: false, cancellationToken);
+        await PartAsync("the choice of the notifications", () => notifications.RestoreAsync(cancellationToken));
+        await PartAsync("the readings of the meters", () => meters.RestoreAsync(cancellationToken));
+
+        async Task<bool> PartAsync(string part, Func<Task> restore)
+        {
+            var result = await InvokeOperations.InvokeAsync(logger, $"Restore {part}", restore);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!result.IsSuccess)
+                events.Publish(new ServerProblem($"Not restored from the database: {part}: {result.Error}"));
+            return result.IsSuccess;
+        }
+    }
+
+    private async Task RestoreStatesAsync(CancellationToken cancellationToken)
+    {
         var saved = (await storage.LoadStatesAsync(cancellationToken))
                     .Where(x => home.FindEntity(x.EntityId)?.Type is EntityType.Switch or EntityType.Group)
                     .Select(x => (x.EntityId, new EntityState(new OnOffValue(x.State), x.Since, x.Source)))
                     .ToList();
         state.Restore(saved);
         logger.LogInformation("State of {Count} entities restored", saved.Count);
-
-        await automations.LoadAsync(fromStorage: true, cancellationToken);
-        await cleaning.RestoreAsync(cancellationToken);
-        await notifications.RestoreAsync(cancellationToken);
-        await meters.RestoreAsync(cancellationToken);
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StartedAsync(CancellationToken cancellationToken) => run.HostStartedAsync(cancellationToken);
 
     public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -93,6 +108,7 @@ internal sealed class HomeStartup(
                           .ToList();
 
         await InvokeOperations.InvokeAsync(logger, "Save the state on stop", () => storage.SaveStatesAsync(states, cancellationToken));
+        await run.StoppedAsync(cancellationToken);
     }
 }
 

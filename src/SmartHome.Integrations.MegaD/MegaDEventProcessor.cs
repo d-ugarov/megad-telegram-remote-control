@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using SmartHome.Core.Meters;
@@ -31,6 +32,7 @@ internal sealed class MegaDEventProcessor(
     CleaningService cleaning,
     MeterService meters,
     HomeState state,
+    DeviceAvailability availability,
     HomeEventBus events,
     IOptions<MegaDOptions> options,
     ILogger<MegaDEventProcessor> logger) : IMegaDRequestHandler
@@ -69,11 +71,12 @@ internal sealed class MegaDEventProcessor(
 
         var request = MegaDRequest.Parse(query);
         logger.LogDebug("{Controller}: {Request}", controller.Name, request);
+        availability.Heard(bindings.InfoOf(controller));
 
         switch (request)
         {
             case MegaDRequest.Started:
-                events.Publish(new DeviceRestarted(MegaDRestartHandler.DeviceId(controller), controller.Name));
+                events.Publish(new DeviceRestarted(bindings.InfoOf(controller).Id, controller.Name));
                 return false;
 
             case MegaDRequest.Port port when bindings.FindPort(controller, port.Number) is { } binding:

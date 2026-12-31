@@ -67,14 +67,15 @@ public class TelegramMenuGoldenTests(House house)
             factory.Reset();
             var result = await bot.PressAsync(page, button.Text);
 
-            if (MenuAction.Parse(button.CallbackData) is MenuAction.AskValve valve)
+            if (result.Rows.SelectMany(x => x).Any(x => x.Text == MenuTexts.Yes))
             {
                 lines.Add($"  press [{button.Text}] -> asks: {result.Text.Replace("\n\n", " / ")} {string.Join(" | ", result.Rows.SelectMany(x => x).Select(x => $"[{x.Text}]"))}");
 
                 factory.Reset();
                 await bot.PressAsync(result, MenuTexts.Yes);
                 lines.Add($"    [{MenuTexts.Yes}] -> {Commands()}");
-                await FinishPulseAsync(valve);
+                if (MenuAction.Parse(button.CallbackData) is MenuAction.AskValve valve)
+                    await FinishPulseAsync(valve);
                 continue;
             }
 

@@ -10,4 +10,10 @@ public sealed class NotificationSettings
     /// page of notifications.
     /// </summary>
     public bool CategoriesEnabled { get; init; }
+
+    /// <summary>
+    /// The owner is told when a controller stops answering and when it is back, and about every start of the server. Off by
+    /// default: <c>master</c> did not; an outage is in the log in any case.
+    /// </summary>
+    public bool HealthEnabled { get; init; }
 }

@@ -10,8 +10,12 @@ public interface IDeviceGateway
     /// Reads the current values from the devices, one request per device. Entities of a device that did not answer
     /// are missing from the result.
     /// </summary>
-    Task<IReadOnlyDictionary<string, EntityValue>> ReadAsync(IReadOnlyCollection<Entity> entities, CancellationToken cancellationToken);
+    /// <param name="skipUnavailable">
+    /// Do not ask a device known to be down (<see cref="DeviceAvailability.IsDown"/>): its entities are missing at once.
+    /// </param>
+    Task<IReadOnlyDictionary<string, EntityValue>> ReadAsync(IReadOnlyCollection<Entity> entities, CancellationToken cancellationToken, bool skipUnavailable = false);
 
+    /// <summary> Fails at once when the device is known to be down (<see cref="DeviceAvailability"/>). </summary>
     Task<OperationResult> SwitchAsync(Entity entity, SwitchCommand command, CancellationToken cancellationToken);
 
     /// <summary> Starts the open or close pulse of a valve. </summary>
@@ -19,6 +23,12 @@ public interface IDeviceGateway
 
     /// <summary> The sensor whose input closes the valve by a scenario of the controller (leak protection); null - none. </summary>
     Entity? LeakSensorOf(Entity valve);
+
+    /// <summary> The device behind the entity; null - none (a group, a meter read by hand). </summary>
+    DeviceInfo? DeviceOf(Entity entity);
+
+    /// <summary> All valves driven by the device of this one, itself included: the device runs one scenario with pauses at a time. </summary>
+    IReadOnlyList<Entity> ValvesOnTheDeviceOf(Entity valve);
 
     /// <summary> The counter of the input the meter is bound to; null - not bound. Its count is read as <see cref="CounterValue"/>. </summary>
     PulseCounter? CounterOf(Entity meter);

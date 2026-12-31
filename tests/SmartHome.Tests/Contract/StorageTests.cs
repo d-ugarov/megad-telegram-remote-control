@@ -40,6 +40,52 @@ public class StorageTests
     }
 
     [Test]
+    public async Task DatabaseDamaged_GoodCopiesKept_OwnerNotified()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero));
+        await using var factory = new HomeServerFactory(House.Example, new Dictionary<string, string?> {["Storage:BackupCount"] = "2"},
+                                                        services => services.AddSingleton<TimeProvider>(time));
+        using var client = factory.CreateClient();
+        var backups = Path.Combine(factory.DataDirectory, "backup");
+        await WaitForFilesAsync(backups, 1);
+        var good = Files(backups);
+        await File.WriteAllTextAsync(Path.Combine(backups, "home-20261009-120000.db.tmp"), "left by a copy cut short");
+
+        // A bad sector: the third page is garbage. What is still in the journal goes to the file first.
+        var file = Path.Combine(factory.DataDirectory, "home.db");
+        await using (var connection = new SqliteConnection($"Data Source={file};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var checkpoint = connection.CreateCommand();
+            checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+            await checkpoint.ExecuteScalarAsync();
+        }
+        await using (var stream = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            stream.Position = 2 * 4096;
+            await stream.WriteAsync(Enumerable.Repeat((byte)0xA5, 4096).ToArray());
+        }
+
+        for (var hour = 0; hour < 72; hour += 5)
+        {
+            time.Advance(TimeSpan.FromHours(5));
+            await Task.Delay(50);
+        }
+        await factory.Network.Telegram.WaitForCallAsync(x => x.Method == "sendMessage" && x.Body["text"]!.GetValue<string>().StartsWith("⚠️ No backup of the database: the database is damaged"),
+                                                        description: "a warning");
+        // The last attempt may still be at work.
+        for (var i = 0; i < 100 && Directory.GetFiles(backups, "*.tmp").Length > 0; i++)
+            await Task.Delay(50);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Files(backups), Is.EqualTo(good));
+            Assert.That(Directory.GetFiles(backups, "*.tmp"), Is.Empty);
+            Assert.That(factory.Network.Telegram.Calls.Count(x => x.Body["text"]?.GetValue<string>().StartsWith("⚠️ No backup") == true), Is.LessThanOrEqualTo(4), "once a day");
+        });
+    }
+
+    [Test]
     public async Task DatabaseUnavailable_HouseStillWorks_OwnerNotified()
     {
         var notDatabase = TempDirectory.Create();

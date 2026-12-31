@@ -15,6 +15,9 @@ public static class PersistenceServiceCollectionExtensions
 
         services.AddSingleton<DatabaseLocation>();
         services.AddSingleton<DatabaseGate>();
+        services.AddSingleton<DatabaseCopies>();
+        services.AddSingleton<DatabaseHealth>();
+        services.AddSingleton(x => new DatabaseProbe(x.GetRequiredService<DatabaseLocation>()));
         services.AddDbContextFactory<HomeDbContext>((x, options) => options.UseSqlite(x.GetRequiredService<DatabaseLocation>().ConnectionString));
         services.AddSingleton<IHomeStorage, SqliteHomeStorage>();
         services.AddHostedService<DatabaseBackupService>();

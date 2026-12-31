@@ -167,8 +167,8 @@ public class NotificationCategoryTests
         await client.GetAsync("/megad/1?pt=0&click=1");
         await client.GetAsync(Marker);
 
-        // System: the owner is told the database is unavailable.
-        Assert.That((await SentUntilMarkerAsync()).Select(x => x.Text).Where(x => !x.StartsWith("⚠️ Database unavailable", StringComparison.Ordinal)),
+        // System: the owner is told that the database is unavailable and that there is no backup.
+        Assert.That((await SentUntilMarkerAsync()).Select(x => x.Text).Where(x => !x.StartsWith("⚠️", StringComparison.Ordinal)),
                     Is.EqualTo(new[] {MarkerText}));
         TempDirectory.Delete(data);
     }

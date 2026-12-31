@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
+using SmartHome.Core.Events;
 using SmartHome.Core.Home;
 using SmartHome.Core.Rules;
 using SmartHome.Core.State;
@@ -10,9 +11,10 @@ namespace SmartHome.Core.Menu;
 
 /// <summary>
 /// The menu of the house as in <c>master</c>: a page shows sub-pages, then its items with the state read from the
-/// devices right now, then the dynamic list; a press on a switch toggles it and draws the page again.
-/// New: a valve button opens or closes the valve after a confirmation; the pages of automations and schedules and the
-/// cleaning of bathrooms, the pages of the meters and of notifications, when they are on.
+/// devices right now, then the dynamic list; a press on a switch switches it and draws the page again.
+/// New: a button of a switch sets the state opposite to the one it showed, whatever the switch is now; a valve button opens or
+/// closes the valve after a confirmation; the pages of automations and schedules and the cleaning of bathrooms, the pages of the
+/// meters and of notifications, when they are on.
 /// </summary>
 public sealed class MenuService(
     HomeModel home,
@@ -22,10 +24,16 @@ public sealed class MenuService(
     AutomationMenu automations,
     ScheduleMenu schedules,
     CleaningMenu cleaning,
+    CleaningService cleanings,
     NotificationMenu notifications,
     MeterMenu meters,
+    LeakWatch leaks,
+    TimeProvider timeProvider,
     ILogger<MenuService> logger)
 {
+    /// <summary> A "yes" older than this asks again: a message left in the chat must not open the water a day later. </summary>
+    public static readonly TimeSpan ConfirmationLifetime = TimeSpan.FromMinutes(2);
+
     public async Task<MenuPage> HandleAsync(MenuAction action, CancellationToken cancellationToken)
     {
         switch (action)
@@ -33,34 +41,45 @@ public sealed class MenuService(
             case MenuAction.OpenPage x when home.FindPage(x.PageId) is { } page:
                 return await RenderAsync(page, cancellationToken);
 
-            case MenuAction.Toggle x when home.FindPage(x.PageId) is { } page && FindSwitch(page, x.EntityId) is { } entity:
-                await ToggleAsync(entity, cancellationToken);
-                return await RenderAsync(page, cancellationToken);
+            case MenuAction.Switch x when home.FindPage(x.PageId) is { } page && FindSwitch(page, x.EntityId) is { } entity:
+                if (entity.ConfirmOff && x.Command != SwitchCommand.On && !IsConfirmed(x.Confirmed))
+                    return AskSwitch(page, entity, x.Command);
+
+                var problem = await SwitchAsync(entity, x.Command, cancellationToken);
+                return await RenderAsync(page, cancellationToken, problem);
 
             case MenuAction.AskValve x when home.FindPage(x.PageId) is { } page && FindValveItem(page, x.EntityId, x.Command) is { } item:
                 return await AskValveAsync(page, item, cancellationToken);
 
             case MenuAction.RunValve x when home.FindPage(x.PageId) is { } page && FindValveItem(page, x.EntityId, x.Command) is { } item:
-                await valves.RunAsync(item.Entity, x.Command, cancellationToken);
+                if (!IsConfirmed(x.Asked))
+                    return await AskValveAsync(page, item, cancellationToken);
+
+                // The sensor may have got wet since the question.
+                if (x.Command == ValveCommand.Open && !x.Warned && await IsSensorWetAsync(item.Entity, cancellationToken))
+                    return await AskValveAsync(page, item, cancellationToken);
+
+                if (await valves.RunAsync(item.Entity, x.Command, cancellationToken) is CommandOutcome.Sent {Result.IsSuccess: true} && x.Warned)
+                    cleanings.DropCheck(item.Entity);
                 return await RenderAsync(page, cancellationToken);
 
             case MenuAction.Cleaning x when cleaning.IsAvailable && home.FindPage(x.PageId) is { } page && FindCleaningItem(page, x.EntityId) is { } item:
                 return cleaning.Render(page, item);
 
             case MenuAction.ChangeCleaning x when cleaning.IsAvailable && home.FindPage(x.PageId) is { } page && FindCleaningItem(page, x.EntityId) is { } item:
-                return await cleaning.ChangeAsync(page, item, x.Change, cancellationToken);
+                return cleaning.Change(page, item, x.Change);
 
             case MenuAction.Automations when automations.IsAvailable:
                 return automations.Render();
 
-            case MenuAction.ToggleAutomation x when automations.IsAvailable:
-                return await automations.ToggleAsync(x.AutomationId, cancellationToken);
+            case MenuAction.SwitchAutomation x when automations.IsAvailable:
+                return await automations.SwitchAsync(x.AutomationId, x.IsOn, cancellationToken);
 
             case MenuAction.Schedules when schedules.IsAvailable:
                 return schedules.Render();
 
-            case MenuAction.ToggleSchedule x when schedules.IsAvailable:
-                return await schedules.ToggleAsync(x.AutomationId, cancellationToken);
+            case MenuAction.SwitchSchedule x when schedules.IsAvailable:
+                return await schedules.SwitchAsync(x.AutomationId, x.IsOn, cancellationToken);
 
             case MenuAction.OpenRun x when schedules.IsAvailable:
                 return schedules.RenderRun(x.AutomationId, x.RuleIndex);
@@ -78,7 +97,7 @@ public sealed class MenuService(
                 return notifications.Render();
 
             case MenuAction.ChangeNotifications x when notifications.IsAvailable:
-                return await notifications.ChangeAsync(x.Category, x.Mode, cancellationToken);
+                return await notifications.ChangeAsync(x.Category, x.Mode);
 
             case MenuAction.Meters x when meters.IsAvailable:
                 return await meters.RenderAllAsync(x.Period, cancellationToken);
@@ -112,7 +131,8 @@ public sealed class MenuService(
         return new MenuPage(MenuTexts.Dashboard, [], buttons, []);
     }
 
-    private async Task<MenuPage> RenderAsync(MenuPageNode page, CancellationToken cancellationToken)
+    /// <param name="problem"> Why the last press has done nothing. </param>
+    private async Task<MenuPage> RenderAsync(MenuPageNode page, CancellationToken cancellationToken, string? problem = null)
     {
         var buttons = page.Pages.Select(x => new MenuButton(x.Title + MenuTexts.SubPageMark, new MenuAction.OpenPage(x.Id))).ToList();
 
@@ -121,15 +141,14 @@ public sealed class MenuService(
                          .Distinct()
                          .ToList();
 
-        var snapshot = toRead.Count > 0 ? await gateway.ReadAsync(toRead, cancellationToken) : new Dictionary<string, EntityValue>();
-        state.SetAll(snapshot, StateSource.Poll);
+        var snapshot = await state.ReadAsync(gateway, toRead, cancellationToken, skipUnavailable: true);
 
         buttons.AddRange(page.Items.Where(x => !x.Cleaning || cleaning.IsAvailable).Select(x => ItemButton(page, x, snapshot.GetValueOrDefault(x.Entity.Id))));
 
         if (page.ListSwitches is { } listed)
         {
             buttons.AddRange(home.Switches.Where(x => snapshot.GetValueOrDefault(x.Id) is OnOffValue value && value.State == listed)
-                                 .Select(x => new MenuButton($"{StateText(x, listed)} {x.Name}", new MenuAction.Toggle(page.Id, x.Id))));
+                                 .Select(x => new MenuButton($"{StateText(x, listed)} {x.Name}", new MenuAction.Switch(page.Id, x.Id, Opposite(listed)))));
         }
 
         var footer = new List<MenuButton>();
@@ -137,7 +156,12 @@ public sealed class MenuService(
             footer.Add(new MenuButton(MenuTexts.BackButton, new MenuAction.OpenPage(page.Parent.Id)));
         footer.Add(new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard()));
 
-        return new MenuPage(page.Title, [], buttons, footer);
+        List<string> text = problem == null ? [] : [problem];
+        // Without it a switch loses its icon and "now on" loses its lines, and nobody knows why.
+        text.AddRange(toRead.Where(x => !snapshot.ContainsKey(x.Id)).Select(x => gateway.DeviceOf(x)?.Name).OfType<string>().Distinct()
+                            .Select(x => $"⚠️ {x} does not answer: the state of its devices is not known."));
+
+        return new MenuPage(page.Title, text, buttons, footer);
     }
 
     private MenuButton ItemButton(MenuPageNode page, MenuItem item, EntityValue? value)
@@ -153,7 +177,8 @@ public sealed class MenuService(
                                       new MenuAction.AskValve(page.Id, item.Entity.Id, item.Valve!.Value));
             }
             case EntityType.Switch:
-                return new MenuButton(WithState(item, value), new MenuAction.Toggle(page.Id, item.Entity.Id));
+                return new MenuButton(WithState(item, value),
+                                      new MenuAction.Switch(page.Id, item.Entity.Id, value is OnOffValue known ? Opposite(known.State) : SwitchCommand.Toggle));
             default:
                 // Inputs are only shown: the button draws the page again.
                 return new MenuButton(WithState(item, value), new MenuAction.OpenPage(page.Id));
@@ -166,23 +191,41 @@ public sealed class MenuService(
         if (valves.ActivityOf(item.Entity, read.GetValueOrDefault(item.Entity.Id)) != ValveActivity.Idle)
             return await RenderAsync(page, cancellationToken);
 
-        return new MenuPage(item.Entity.Name,
-                            [$"{item.Text}?"],
-                            [],
-                            [
-                                new MenuButton(MenuTexts.Yes, new MenuAction.RunValve(page.Id, item.Entity.Id, item.Valve!.Value)),
-                                new MenuButton(MenuTexts.No, new MenuAction.OpenPage(page.Id)),
-                            ]);
+        List<string> text = [$"{item.Text}?"];
+        var isWet = item.Valve == ValveCommand.Open && await IsSensorWetAsync(item.Entity, cancellationToken);
+        if (isWet)
+            text.Insert(0, MenuTexts.SensorWet);
+
+        return Question(page, item.Entity, text, new MenuAction.RunValve(page.Id, item.Entity.Id, item.Valve!.Value, timeProvider.GetUtcNow(), isWet));
     }
 
-    private async Task ToggleAsync(Entity entity, CancellationToken cancellationToken)
+    /// <summary> The sensor fires when it gets wet, not while it is: over a wet one the water would run with no protection. </summary>
+    private async Task<bool> IsSensorWetAsync(Entity valve, CancellationToken cancellationToken) =>
+        gateway.LeakSensorOf(valve) is { } sensor &&
+        (leaks.WasWetLately(sensor) || (await gateway.ReadAsync([sensor], cancellationToken)).GetValueOrDefault(sensor.Id) is OnOffValue {State: OnOff.On});
+
+    private MenuPage AskSwitch(MenuPageNode page, Entity entity, SwitchCommand command) =>
+        Question(page, entity, [command == SwitchCommand.Off ? "Turn off?" : "Its state is not known. Switch over?"],
+                 new MenuAction.Switch(page.Id, entity.Id, command, timeProvider.GetUtcNow()));
+
+    private static MenuPage Question(MenuPageNode page, Entity entity, IReadOnlyList<string> text, MenuAction yes) =>
+        new(entity.Name, text, [], [new MenuButton(MenuTexts.Yes, yes), new MenuButton(MenuTexts.No, new MenuAction.OpenPage(page.Id))]);
+
+    private bool IsConfirmed(DateTimeOffset? asked) => asked is { } time && (timeProvider.GetUtcNow() - time).Duration() <= ConfirmationLifetime;
+
+    /// <returns> What went wrong; null - done. </returns>
+    private async Task<string?> SwitchAsync(Entity entity, SwitchCommand command, CancellationToken cancellationToken)
     {
-        var result = await gateway.SwitchAsync(entity, SwitchCommand.Toggle, cancellationToken);
-        logger.LogInformation("Menu: toggle {Entity}: {Result}", entity.Id, result.Report());
+        var result = await gateway.SwitchAsync(entity, command, cancellationToken);
+        logger.LogInformation("Menu: {Command} {Entity}: {Result}", command, entity.Id, result.Report());
 
-        if (result.IsSuccess && state.Get(entity.Id)?.Value is OnOffValue known)
-            state.Set(entity.Id, new OnOffValue(InputRuleEngine.Expected(known.State, SwitchCommand.Toggle)!.Value), StateSource.Menu);
+        if (result.IsSuccess && InputRuleEngine.Expected((state.Get(entity.Id)?.Value as OnOffValue)?.State, command) is { } expected)
+            state.Set(entity.Id, new OnOffValue(expected), StateSource.Menu);
+
+        return result.IsSuccess ? null : $"⚠️ {entity.Name} not switched: {result.Error}";
     }
+
+    private static SwitchCommand Opposite(OnOff state) => state == OnOff.On ? SwitchCommand.Off : SwitchCommand.On;
 
     private Entity? FindSwitch(MenuPageNode page, string entityId)
     {

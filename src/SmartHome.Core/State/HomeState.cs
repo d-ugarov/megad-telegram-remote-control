@@ -1,3 +1,4 @@
+using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using SmartHome.Core.Home;
@@ -37,6 +38,20 @@ public sealed class HomeState(HomeModel home, HomeEventBus events, TimeProvider 
     private readonly Dictionary<string, EntityState> states = [];
     private readonly Dictionary<string, GroupChange> groupChanges = [];
 
+    // The order of what is known, not a clock: two readings, or a reading and a press, may fall on the same tick.
+    private long moment;
+    private readonly Dictionary<string, long> knownAt = [];
+    private readonly TaskCompletionSource firstReading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Completes when the devices have been read once after the start: until then the state is the one saved before the restart,
+    /// and somebody may have switched something in the meantime.
+    /// </summary>
+    public Task FirstReading => firstReading.Task;
+
+    /// <summary> Now, in the order of what becomes known; taken before a reading of the devices, see <see cref="SetRead"/>. </summary>
+    public long Moment => Interlocked.Increment(ref moment);
+
     public EntityState? Get(string entityId)
     {
         lock (sync)
@@ -49,19 +64,62 @@ public sealed class HomeState(HomeModel home, HomeEventBus events, TimeProvider 
             return states.Select(x => (x.Key, x.Value)).ToList();
     }
 
+    /// <summary> A change the server made or a device reported; what is read from the devices goes to <see cref="SetRead"/>. </summary>
     public void Set(string entityId, EntityValue value, StateSource source)
     {
         lock (sync)
         {
+            knownAt[entityId] = Moment;
             Apply(entityId, value, source, timeProvider.GetUtcNow());
             UpdateGroups(entityId, source);
         }
     }
 
-    public void SetAll(IReadOnlyDictionary<string, EntityValue> values, StateSource source)
+    /// <summary> Reads the devices and remembers what they say. The only way to read them: see <see cref="SetRead"/>. </summary>
+    public async Task<IReadOnlyDictionary<string, EntityValue>> ReadAsync(IDeviceGateway gateway, IReadOnlyCollection<Entity> entities, CancellationToken cancellationToken,
+                                                                          bool skipUnavailable = false)
     {
-        foreach (var (entityId, value) in values)
-            Set(entityId, value, source);
+        var startedAt = Moment;
+        var read = await gateway.ReadAsync(entities, cancellationToken, skipUnavailable);
+        SetRead(read, startedAt);
+        return read;
+    }
+
+    /// <summary>
+    /// A reading takes seconds when one of the devices is down: what has been set, or read by a reading that began later, is
+    /// newer than it.
+    /// </summary>
+    /// <param name="startedAt"> <see cref="Moment"/> before the reading. </param>
+    public void SetRead(IReadOnlyDictionary<string, EntityValue> values, long startedAt)
+    {
+        lock (sync)
+        {
+            foreach (var (entityId, value) in values)
+            {
+                if (knownAt.TryGetValue(entityId, out var known) && known > startedAt)
+                    continue;
+
+                knownAt[entityId] = startedAt;
+                Apply(entityId, value, StateSource.Poll, timeProvider.GetUtcNow());
+                UpdateGroups(entityId, StateSource.Poll);
+            }
+        }
+    }
+
+    /// <summary> The devices have been read for the first time (or are not read at all): see <see cref="FirstReading"/>. </summary>
+    public void CompleteFirstReading()
+    {
+        lock (sync)
+        {
+            if (firstReading.Task.IsCompleted)
+                return;
+
+            // What changed while the server was down is not a swap of two lights: the groups do not wait to settle.
+            foreach (var change in groupChanges.Values.ToList())
+                CommitLocked(change);
+        }
+
+        firstReading.TrySetResult();
     }
 
     /// <summary> The state saved before a restart of the server; nothing is published, nothing changed in the house. </summary>
@@ -81,6 +139,8 @@ public sealed class HomeState(HomeModel home, HomeEventBus events, TimeProvider 
         {
             foreach (var entityId in entityIds)
             {
+                // A reading that began before the restart is about the time before it.
+                knownAt[entityId] = Moment;
                 states.Remove(entityId);
                 UpdateGroups(entityId, StateSource.Poll);
             }
@@ -137,16 +197,19 @@ public sealed class HomeState(HomeModel home, HomeEventBus events, TimeProvider 
     private void Commit(GroupChange change)
     {
         lock (sync)
-        {
-            if (groupChanges.GetValueOrDefault(change.GroupId) != change)
-                return;
+            CommitLocked(change);
+    }
 
-            groupChanges.Remove(change.GroupId);
-            change.Timer.Dispose();
+    private void CommitLocked(GroupChange change)
+    {
+        if (groupChanges.GetValueOrDefault(change.GroupId) != change)
+            return;
 
-            // Since the switch changed, not since the change settled: durations of the group are those of its light.
-            Apply(change.GroupId, change.Value, change.Source, change.Since);
-        }
+        groupChanges.Remove(change.GroupId);
+        change.Timer.Dispose();
+
+        // Since the switch changed, not since the change settled: durations of the group are those of its light.
+        Apply(change.GroupId, change.Value, change.Source, change.Since);
     }
 
     private sealed class GroupChange(string groupId, OnOffValue value, DateTimeOffset since, StateSource source)

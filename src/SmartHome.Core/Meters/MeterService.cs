@@ -98,8 +98,8 @@ public sealed class MeterService(
 
     public Task HandleAsync(HomeEvent homeEvent, CancellationToken cancellationToken)
     {
-        if (IsAvailable && homeEvent is EntityStateChanged {Current.Value: CounterValue counter} change && home.FindEntity(change.EntityId) is {Meter.CountsPulses: true} meter)
-            Count(meter, counter.Count);
+        if (IsAvailable && homeEvent is EntityStateChanged {Current.Value: CounterValue} change && home.FindEntity(change.EntityId) is {Meter.CountsPulses: true} meter)
+            Count(meter);
 
         return Task.CompletedTask;
     }
@@ -112,17 +112,13 @@ public sealed class MeterService(
         if (pulseMeters.Count == 0)
             return new HashSet<string>();
 
-        var values = await gateway.ReadAsync(pulseMeters, cancellationToken);
-        state.SetAll(values, StateSource.Poll);
+        var values = await state.ReadAsync(gateway, pulseMeters, cancellationToken, skipUnavailable: true);
 
         // Counted here, before the page is drawn; the same counts coming through the events add nothing.
         var read = new HashSet<string>();
-        foreach (var meter in pulseMeters)
+        foreach (var meter in pulseMeters.Where(x => values.GetValueOrDefault(x.Id) is CounterValue))
         {
-            if (values.GetValueOrDefault(meter.Id) is not CounterValue counter)
-                continue;
-
-            Count(meter, counter.Count);
+            Count(meter);
             read.Add(meter.Id);
         }
 
@@ -135,12 +131,11 @@ public sealed class MeterService(
         if (meter.Meter!.CountsPulses)
         {
             // The dial shows the water up to now: the reading must include the counter of now, not of the last poll.
-            var values = await gateway.ReadAsync([meter], cancellationToken);
-            if (values.GetValueOrDefault(meter.Id) is not CounterValue counter)
+            var values = await state.ReadAsync(gateway, [meter], cancellationToken);
+            if (values.GetValueOrDefault(meter.Id) is not CounterValue)
                 return EntryResult.CounterNotRead;
 
-            state.Set(meter.Id, counter, StateSource.Poll);
-            Count(meter, counter.Count);
+            Count(meter);
         }
 
         decimal? previous;
@@ -180,17 +175,25 @@ public sealed class MeterService(
         return await InvokeOperations.InvokeAsync(logger, $"Load the readings of {meter.Id}", () => storage.LoadMeterDaysAsync(meter.Id, from, cancellationToken));
     }
 
-    private void Count(Entity meter, int count)
+    /// <summary>
+    /// By the last count known to the state, not by the one that came with the event or the page: those may be handled in another
+    /// order than they were read, and an old count after a new one looks like a round of the counter.
+    /// </summary>
+    private void Count(Entity meter)
     {
         if (gateway.CounterOf(meter) is not { } counter)
             return;
 
         lock (sync)
         {
+            if (state.Get(meter.Id)?.Value is not CounterValue {Count: var count})
+                return;
+
             var current = Get(meter.Id);
             if (current.Counter is not { } last)
             {
                 // The first count seen: the pulses are counted from it.
+                current.CounterRestarted = false;
                 current.Counter = count;
                 current.UpdatedAt = clock.Now;
                 _ = Save(meter, current, []);
@@ -199,10 +202,10 @@ public sealed class MeterService(
 
             var stepWeight = meter.Meter!.PulseWeight!.Value / counter.CountsPerPulse;
             var (steps, step) = PulseCounting.Next(last, count, counter, current.CounterRestarted, (int)(MaxWrap / stepWeight));
+            current.CounterRestarted = false;
             if (step == CounterStep.Stale || (step == CounterStep.Forward && steps == 0))
                 return;
 
-            current.CounterRestarted = false;
             current.Counter = count;
             current.UpdatedAt = clock.Now;
             if (current.Reading is { } reading)

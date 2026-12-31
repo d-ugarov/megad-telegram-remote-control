@@ -25,12 +25,6 @@ public sealed class HomeOptions
 
     /// <summary> How often the state of all entities is read from the devices; zero disables polling. </summary>
     public TimeSpan StatePollInterval { get; init; } = TimeSpan.FromSeconds(10);
-
-    /// <summary>
-    /// How long a valve command blocks the next one when the end of the pulse is not reported by the controller.
-    /// The real pulse is shorter (25 s + 1 s pause).
-    /// </summary>
-    public TimeSpan ValvePulseTimeout { get; init; } = TimeSpan.FromSeconds(40);
 }
 
 public sealed class EntityOptions
@@ -42,6 +36,9 @@ public sealed class EntityOptions
 
     /// <summary> Switches only: turned off by the server when left on longer than this ("forgotten" light). </summary>
     public TimeSpan? AutoOffAfter { get; init; }
+
+    /// <summary> Switches only: turning it off from the menu asks for a confirmation, e.g. the main contactor. </summary>
+    public bool ConfirmOff { get; init; }
 
     /// <summary> Groups only: the switches of the group. </summary>
     public List<string> Members { get; init; } = [];

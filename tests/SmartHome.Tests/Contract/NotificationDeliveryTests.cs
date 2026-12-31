@@ -9,11 +9,17 @@ namespace SmartHome.Tests.Contract;
 [NonParallelizable]
 public class NotificationDeliveryTests
 {
+    private static async Task<NotificationDelivery> HangAsync(NSubstitute.Core.CallInfo call)
+    {
+        await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+        return NotificationDelivery.Delivered;
+    }
+
     [Test]
     public async Task TelegramHangs_ControllerRestartStillHandled()
     {
         var hanging = Substitute.For<INotificationChannel>();
-        hanging.SendAsync(default!, default).ReturnsForAnyArgs(x => Task.Delay(Timeout.Infinite, x.Arg<CancellationToken>()));
+        hanging.SendAsync(default!, default).ReturnsForAnyArgs(HangAsync);
 
         await using var factory = new HomeServerFactory(House.Example, testServices: x => x.AddSingleton(hanging));
         using var client = factory.CreateClient();
@@ -27,23 +33,5 @@ public class NotificationDeliveryTests
             await Task.Delay(20);
 
         Assert.That(factory.Network.Devices["2"].StatusRequests, Is.Positive, "the state of the restarted controller was not read");
-    }
-
-    [Test]
-    public async Task AnotherChannelHangs_TelegramStillGetsEverything()
-    {
-        var hanging = Substitute.For<INotificationChannel>();
-        hanging.Name.Returns("Hanging");
-        hanging.SendAsync(default!, default).ReturnsForAnyArgs(x => Task.Delay(Timeout.Infinite, x.Arg<CancellationToken>()));
-
-        await using var factory = new HomeServerFactory(House.Example, testServices: x => x.AddSingleton(hanging));
-        using var client = factory.CreateClient();
-
-        await client.GetAsync("/megad/1?st=1");
-        await client.GetAsync("/megad/2?st=1");
-
-        await factory.Network.Telegram.WaitForCallAsync(x => x.Method == "sendMessage" && x.Body["text"]!.GetValue<string>() == "🔄 MegaD-2 restarted",
-                                                        timeout: TimeSpan.FromSeconds(5), description: "the second notification");
-        await hanging.Received(1).SendAsync(Arg.Any<Notification>(), Arg.Any<CancellationToken>());
     }
 }

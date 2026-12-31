@@ -34,8 +34,8 @@ public interface IHomeStorage
 
     Task<IReadOnlyList<StoredMeter>> LoadMetersAsync(CancellationToken cancellationToken);
 
-    /// <summary> Adds or replaces the meters and the readings at the ends of the days, in one transaction. </summary>
-    Task SaveMetersAsync(IReadOnlyCollection<StoredMeter> meters, IReadOnlyCollection<StoredMeterDay> days, CancellationToken cancellationToken);
+    /// <summary> Adds or replaces the meter and its readings at the ends of the days, in one transaction. </summary>
+    Task SaveMeterAsync(StoredMeter meter, IReadOnlyCollection<StoredMeterDay> days, CancellationToken cancellationToken);
 
     /// <summary> The readings at the ends of the days from <paramref name="from"/> on and the last one before it, by date. </summary>
     Task<IReadOnlyList<StoredMeterDay>> LoadMeterDaysAsync(string entityId, DateOnly from, CancellationToken cancellationToken);

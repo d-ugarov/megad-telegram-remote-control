@@ -20,13 +20,6 @@ public sealed class MegaDOptions
     /// <c>master</c>.
     /// </summary>
     public bool AcceptOnlyControllers { get; init; } = true;
-
-    /// <summary>
-    /// Steps of the counter of a meter input (<c>cnt</c>) per pulse of the meter. Meter inputs are in the P&amp;R mode: the
-    /// counter steps on the closing and on the opening of the contact (the request log, 2026-10-11: closing - odd
-    /// <c>cnt</c>, opening - the next, even one).
-    /// </summary>
-    public int MeterCountsPerPulse { get; init; } = 2;
 }
 
 public sealed class MegaDControllerOptions

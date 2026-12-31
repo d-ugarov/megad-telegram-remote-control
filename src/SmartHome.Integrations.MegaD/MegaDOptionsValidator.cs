@@ -20,8 +20,6 @@ internal sealed class MegaDOptionsValidator(IOptions<HomeOptions> homeOptions) :
         var bound = new Dictionary<string, string>();
         var manualMeters = homeOptions.Value.Entities.Where(x => x.Type == EntityType.Meter && x.Meter?.PulseWeight == null).Select(x => x.Id).ToHashSet();
 
-        if (options.MeterCountsPerPulse < 1)
-            errors.Add($"{MegaDOptions.Section}:{nameof(MegaDOptions.MeterCountsPerPulse)} must be positive");
 
         void Bind(string entityId, string where)
         {

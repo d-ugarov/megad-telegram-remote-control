@@ -16,7 +16,7 @@
       { "Id": "light.bathroom_mirror", "Name": "Bathroom mirror light", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
       { "Id": "group.bathroom_light", "Name": "Bathroom light (any)", "Type": "Group", "Members": [ "light.bathroom", "light.bathroom_mirror" ] },
       { "Id": "fan.bathroom", "Name": "Bathroom fan", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "02:00:00" },
-      { "Id": "power.main_contactor", "Name": "Main contactor", "Type": "Switch" },
+      { "Id": "power.main_contactor", "Name": "Main contactor", "Type": "Switch", "ConfirmOff": true },
       { "Id": "valve.bathroom", "Name": "Bathroom water", "Type": "Valve" },
       { "Id": "button.living_room", "Name": "Living room switch", "Type": "Button" },
       { "Id": "button.living_room_2", "Name": "Living room switch 2", "Type": "Button" },

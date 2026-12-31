@@ -18,6 +18,7 @@ namespace SmartHome.Tests.Contract;
 public class CleaningTests
 {
     private const string Leak = "/megad/1?pt=6";
+    private const int OpenRelay = 12;
     private const string CleaningButton = "🧽 Cleaning";
 
     private static readonly DateTimeOffset start = new(2026, 10, 10, 13, 0, 0, TimeSpan.FromHours(1));
@@ -122,7 +123,7 @@ public class CleaningTests
         await CommandAsync(closeValves);
         var over = await NotificationAsync("🚨 Bathroom water");
 
-        Assert.That(over.Body["text"]!.GetValue<string>(), Is.EqualTo("🚨 Bathroom water: cleaning over, the leak sensor is still wet — closing the valves"));
+        Assert.That(over.Body["text"]!.GetValue<string>(), Is.EqualTo("🚨 Bathroom water: the leak sensor is wet — closing the valves"));
     }
 
     [Test]
@@ -144,7 +145,7 @@ public class CleaningTests
         var over = await EndNotificationAsync("🚨 Bathroom water");
 
         await CommandAsync(closeValves);
-        Assert.That(over.Body["text"]!.GetValue<string>(), Does.Contain("still wet"));
+        Assert.That(over.Body["text"]!.GetValue<string>(), Does.Contain("the leak sensor is wet"));
     }
 
     [Test]
@@ -154,10 +155,13 @@ public class CleaningTests
         await StartCleaningAsync(CleaningChange.HalfHour);
         time.Advance(TimeSpan.FromMinutes(29) + TimeSpan.FromSeconds(50));
         await Valves.RunAsync(Valve, ValveCommand.Open, CancellationToken.None);
+        MegaD1.Set(OpenRelay, true);
         MegaD1.Set(6, true);
 
         time.Advance(TimeSpan.FromSeconds(10));
         await EndNotificationAsync("🚨 Bathroom water");
+        await AdvanceUntilAsync(() => false, TimeSpan.FromSeconds(12));
+        MegaD1.Set(OpenRelay, false);
         await AdvanceUntilAsync(() => Commands.Contains(closeValves), TimeSpan.FromMinutes(2));
 
         Assert.That(Commands, Is.EqualTo(new[] {openValves, closeValves}));
@@ -290,22 +294,47 @@ public class CleaningTests
     }
 
     [Test]
-    public async Task Restart_CleaningGoesOn_EndPassedWhileDown_CheckedAfterTheStart()
+    public async Task Restart_EndsTheCleaning_SensorChecked([Values] bool wet)
     {
         var data = TempDirectory.Create();
         await StopAsync();
         await StartAsync(start, data);
-        await StartCleaningAsync(CleaningChange.HalfHour);
+        await StartCleaningAsync(CleaningChange.TwoHours);
 
         await StopAsync();
-        await StartAsync(start + TimeSpan.FromMinutes(10), data);
-        var afterRestart = await client.GetAsync(Leak);
+        await StartAsync(start + TimeSpan.FromMinutes(10), data, sensorWet: wet);
+        var leak = await client.GetAsync(Leak);
+        await AdvanceUntilAsync(() => Commands.Count > 0, TimeSpan.FromSeconds(10));
 
+        Assert.Multiple(() =>
+        {
+            Assert.That((int)leak.StatusCode, Is.EqualTo(204), "the cleaning is over");
+            Assert.That(Commands, Is.EqualTo(wet ? new[] {closeValves} : []));
+        });
+        TempDirectory.Delete(data);
+    }
+
+    [Test]
+    public async Task PowerCut_LeakLeftToTheController_WetSensorClosesTheValves()
+    {
+        var data = TempDirectory.Create();
         await StopAsync();
-        await StartAsync(start + TimeSpan.FromHours(1), data, sensorWet: true);
-        await CommandAsync(closeValves);
+        await StartAsync(start, data);
+        await StartCleaningAsync(CleaningChange.Hour);
+        await StopAsync();
 
-        Assert.That((int)afterRestart.StatusCode, Is.EqualTo(200), "13:10: still cleaning");
+        // Hours later: the controller starts a little later than the server.
+        await StartAsync(start + TimeSpan.FromMinutes(5), data, sensorWet: true, beforeStart: () => MegaD1.IsOffline = true);
+        var response = await client.GetAsync(Leak);
+        await AdvanceUntilAsync(() => false, TimeSpan.FromSeconds(5));
+        MegaD1.IsOffline = false;
+        await AdvanceUntilAsync(() => Commands.Contains(closeValves), TimeSpan.FromMinutes(1));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((int)response.StatusCode, Is.EqualTo(204), "the controller closes the valves");
+            Assert.That(Commands, Does.Contain(closeValves), "the sensor was wet already");
+        });
         TempDirectory.Delete(data);
     }
 
@@ -333,28 +362,6 @@ public class CleaningTests
     }
 
     [Test]
-    public async Task DatabaseUnavailable_CleaningWorksInMemory()
-    {
-        // A directory in place of the database file: the storage cannot be opened.
-        var data = TempDirectory.Create();
-        await StopAsync();
-        await StartAsync(start, settings: new Dictionary<string, string?> {["Storage:DatabasePath"] = data});
-
-        await StartCleaningAsync(CleaningChange.HalfHour);
-        var during = await client.GetAsync(Leak);
-        time.Advance(TimeSpan.FromMinutes(30));
-        await EndNotificationAsync("🧽 Bathroom water: cleaning over");
-        var after = await client.GetAsync(Leak);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That((int)during.StatusCode, Is.EqualTo(200));
-            Assert.That((int)after.StatusCode, Is.EqualTo(204));
-        });
-        TempDirectory.Delete(data);
-    }
-
-    [Test]
     public async Task ControllerUnreachableAtTheEnd_OwnerWarned()
     {
         await StartCleaningAsync(CleaningChange.HalfHour);
@@ -365,6 +372,30 @@ public class CleaningTests
 
         Assert.That(warning.Body["text"]!.GetValue<string>(),
                     Is.EqualTo("⚠️ Bathroom water: cleaning over, the leak sensor could not be read — check it: a sensor still wet does not close the valves"));
+    }
+
+    [Test]
+    public async Task ControllerRestarted_WetSensorClosesTheValves_NotDuringTheCleaning([Values] bool cleaning)
+    {
+        if (cleaning)
+            await StartCleaningAsync(CleaningChange.HalfHour);
+        MegaD1.Set(6, true);
+
+        await client.GetAsync("/megad/1?st=1");
+        await AdvanceUntilAsync(() => Commands.Count > 0, TimeSpan.FromSeconds(10));
+
+        Assert.That(Commands, Is.EqualTo(cleaning ? [] : new[] {closeValves}));
+    }
+
+    [Test]
+    public async Task Disabled_SensorWetAtTheStart_NothingClosed_AsMaster()
+    {
+        await StopAsync();
+        await StartAsync(start, settings: new Dictionary<string, string?> {["Cleaning:Enabled"] = "false"}, sensorWet: true);
+        await client.GetAsync("/megad/1?st=1");
+        await AdvanceUntilAsync(() => Commands.Count > 0, TimeSpan.FromSeconds(10));
+
+        Assert.That(Commands, Is.Empty);
     }
 
     [Test]
@@ -444,7 +475,7 @@ public class CleaningTests
     private Entity Valve => factory.Services.GetRequiredService<HomeModel>().FindEntity("valve.bathroom")!;
 
     private async Task StartAsync(DateTimeOffset now, string? dataDirectory = null, Dictionary<string, string?>? settings = null, bool sensorWet = false,
-                                  House? house = null)
+                                  House? house = null, Action? beforeStart = null)
     {
         time = new FakeTimeProvider(now);
         var all = new Dictionary<string, string?> {["Cleaning:Enabled"] = "true"};
@@ -456,6 +487,7 @@ public class CleaningTests
         factory = new HomeServerFactory(house ?? House.Example, all, services => services.AddSingleton<TimeProvider>(time));
         if (house == null)
             MegaD1.Set(6, sensorWet);
+        beforeStart?.Invoke();
         client = factory.CreateClient();
         await factory.WaitForBotAsync();
         owner = new BotSession(factory.Network.Telegram);

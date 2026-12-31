@@ -24,6 +24,14 @@ public sealed class FakeTelegramApi
     /// <summary> A description of the error for a <c>sendMessage</c> that Telegram rejects (e.g. a deleted topic); null - accepted. </summary>
     public Func<JsonObject, string?>? RejectSend { get; set; }
 
+    /// <summary> Telegram or the proxy cannot be reached: messages of the server fail as if the network is down. Not recorded. </summary>
+    public bool IsOffline { get; set; }
+
+    public int FailedCalls { get; private set; }
+
+    /// <summary> Runs before a <c>sendMessage</c> is answered, e.g. to hold it: a stalled proxy neither delivers nor refuses. </summary>
+    public Func<JsonObject, CancellationToken, Task>? BeforeSend { get; set; }
+
     public IReadOnlyList<TelegramCall> Calls
     {
         get
@@ -104,8 +112,17 @@ public sealed class FakeTelegramApi
         if (method.Equals("getUpdates", StringComparison.OrdinalIgnoreCase))
             return Ok(await GetUpdatesAsync(cancellationToken));
 
+        if (IsOffline)
+        {
+            FailedCalls++;
+            throw new HttpRequestException("Connection refused (api.telegram.org:443)");
+        }
+
         lock (sync)
             calls.Add(new TelegramCall(method, body));
+
+        if (method == "sendMessage" && BeforeSend is { } hook)
+            await hook(body, cancellationToken);
 
         if (method == "sendMessage" && RejectSend?.Invoke(body) is { } error)
         {

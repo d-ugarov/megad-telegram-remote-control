@@ -12,7 +12,9 @@ public static class TelegramServiceCollectionExtensions
         services.AddOptions<TelegramOptions>().BindConfiguration(TelegramOptions.Section).ValidateOnStart();
         services.AddSingleton<IValidateOptions<TelegramOptions>, TelegramOptionsValidator>();
 
+        // The token is a part of the URL: the default request logging would write it out.
         services.AddHttpClient(TelegramBotClientProvider.HttpClientName)
+                .RemoveAllLoggers()
                 .ConfigurePrimaryHttpMessageHandler(x => new SocketsHttpHandler {Proxy = CreateProxy(x.GetRequiredService<IOptions<TelegramOptions>>().Value.Proxy)});
 
         services.AddSingleton<TelegramBotClientProvider>();

@@ -209,6 +209,27 @@ public class AutomationTests
     }
 
     [Test]
+    public async Task AutoOffFails_SentAgain_UnlessThePersonTurnsItOff()
+    {
+        await OutputAsync("1", 7, true);
+        await OutputAsync("1", 8, true);
+        await PendingAsync("auto_off:light.kitchen");
+        factory.Network.Devices["1"].IsOffline = true;
+        Advance(TimeSpan.FromHours(8));
+        await PendingAsync("retry:light.hall");
+        await PendingAsync("retry:light.kitchen");
+
+        factory.Network.Devices["1"].IsOffline = false;
+        await OutputAsync("1", 8, false);
+        await NoPendingAsync("retry:light.kitchen");
+        Advance(TimeSpan.FromMinutes(1));
+
+        await CommandAsync(new MegaDCommand("1", 7, "0"));
+        await QuietAsync();
+        Assert.That(Commands, Is.EqualTo(new[] {new MegaDCommand("1", 7, "0")}));
+    }
+
+    [Test]
     public async Task LightTurnedOff_AutoOffCancelled()
     {
         await OutputAsync("1", 7, true);
@@ -314,7 +335,7 @@ public class AutomationTests
 
         var dashboard = await menu.HandleAsync(new MenuAction.Dashboard(), CancellationToken.None);
         var page = await menu.HandleAsync(new MenuAction.Automations(), CancellationToken.None);
-        var turnedOff = await menu.HandleAsync(new MenuAction.ToggleAutomation("bathroom_fan"), CancellationToken.None);
+        var turnedOff = await menu.HandleAsync(new MenuAction.SwitchAutomation("bathroom_fan", IsOn: false), CancellationToken.None);
         Advance(TimeSpan.FromHours(1));
         await QuietAsync();
 
@@ -335,7 +356,7 @@ public class AutomationTests
         var data = TempDirectory.Create();
         await StopAsync();
         Start(new FakeTimeProvider(start), data);
-        await factory.Services.GetRequiredService<MenuService>().HandleAsync(new MenuAction.ToggleAutomation("bathroom_fan"), CancellationToken.None);
+        await factory.Services.GetRequiredService<MenuService>().HandleAsync(new MenuAction.SwitchAutomation("bathroom_fan", IsOn: false), CancellationToken.None);
 
         await StopAsync();
         Start(new FakeTimeProvider(start), data);

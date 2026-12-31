@@ -7,26 +7,16 @@ using SmartHome.Host;
 using SmartHome.Integrations.MegaD;
 using SmartHome.Persistence;
 
+if (args.Contains(ConfigCheck.Argument))
+    return await ConfigCheck.RunAsync(() => Build(args.Where(x => x != ConfigCheck.Argument).ToArray(), log: false), Console.Out);
+
 var logger = LogManager.Setup().LoadConfigurationFromAppSettings().GetCurrentClassLogger();
 
 try
 {
     logger.Info("Application started");
 
-    var builder = WebApplication.CreateBuilder(args);
-
-    builder.Configuration.AddHomeFiles();
-    builder.UseDefaultListenAddress();
-    builder.Host.UseNLog();
-    builder.Host.UseSystemd();
-
-    builder.Services
-           .AddSmartHomeCore()
-           .AddPersistence()
-           .AddMegaD()
-           .AddTelegramBot();
-
-    var app = builder.Build();
+    var app = Build(args, log: true);
 
     // Reading the model validates the whole config: a broken one stops the server here, with every error listed.
     logger.Info(app.Services.GetRequiredService<HomeModel>().Describe());
@@ -36,6 +26,7 @@ try
     app.MapDebugMenu();
 
     app.Run();
+    return 0;
 }
 catch (Exception e)
 {
@@ -46,6 +37,30 @@ finally
 {
     logger.Info("Application stopped");
     LogManager.Shutdown();
+}
+
+static WebApplication Build(string[] args, bool log)
+{
+    var builder = WebApplication.CreateBuilder(args);
+
+    builder.Configuration.AddHomeFiles();
+    builder.UseDefaultListenAddress();
+    builder.Host.UseSystemd();
+    // A service that cannot be created stops the server at the start, not at the first press that needs it.
+    builder.Host.UseDefaultServiceProvider(x => x.ValidateOnBuild = x.ValidateScopes = true);
+
+    if (log)
+        builder.Host.UseNLog();
+    else
+        builder.Logging.ClearProviders();
+
+    builder.Services
+           .AddSmartHomeCore()
+           .AddPersistence()
+           .AddMegaD()
+           .AddTelegramBot();
+
+    return builder.Build();
 }
 
 public partial class Program;

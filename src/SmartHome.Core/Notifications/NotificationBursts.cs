@@ -11,7 +11,7 @@ internal sealed class NotificationBursts(NotificationQueue queue, TimeProvider t
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     private readonly Lock sync = new();
-    private readonly Dictionary<string, Burst> bursts = [];
+    private readonly Dictionary<string, int> repeats = [];
 
     /// <param name="summary"> The line for the repeats of the window, by their count; null - not sent. </param>
     /// <returns> True - the first of a burst: send it now. </returns>
@@ -19,52 +19,40 @@ internal sealed class NotificationBursts(NotificationQueue queue, TimeProvider t
     {
         lock (sync)
         {
-            if (bursts.TryGetValue(key, out var burst))
+            if (repeats.TryGetValue(key, out var count))
             {
-                burst.Repeats++;
+                repeats[key] = count + 1;
                 return false;
             }
 
-            Open(key, summary);
-            return true;
+            repeats[key] = 0;
         }
+
+        _ = SummarizeAsync(key, summary);
+        return true;
     }
 
-    /// <summary> Under <see cref="sync"/>. </summary>
-    private void Open(string key, Func<int, Notification?> summary)
+    private async Task SummarizeAsync(string key, Func<int, Notification?> summary)
     {
-        var burst = new Burst();
-        bursts[key] = burst;
-        // Not on the thread of the timer: a timer may fire inside CreateTimer, before the burst is in the list.
-        burst.Timer = timeProvider.CreateTimer(_ => Task.Run(() => Close(key, burst, summary)), null, Window, Timeout.InfiniteTimeSpan);
-    }
-
-    private void Close(string key, Burst burst, Func<int, Notification?> summary)
-    {
-        Notification? line = null;
-        lock (sync)
+        while (true)
         {
-            if (!bursts.TryGetValue(key, out var current) || current != burst)
-                return;
+            await Task.Delay(Window, timeProvider);
 
-            bursts.Remove(key);
-            burst.Timer?.Dispose();
-
-            if (burst.Repeats > 0)
+            int count;
+            lock (sync)
             {
-                line = summary(burst.Repeats);
-                Open(key, summary);
+                count = repeats[key];
+                if (count == 0)
+                {
+                    repeats.Remove(key);
+                    return;
+                }
+
+                repeats[key] = 0;
             }
+
+            if (summary(count) is { } line)
+                queue.Enqueue(line);
         }
-
-        if (line != null)
-            queue.Enqueue(line);
-    }
-
-    private sealed class Burst
-    {
-        public int Repeats { get; set; }
-
-        public ITimer? Timer { get; set; }
     }
 }

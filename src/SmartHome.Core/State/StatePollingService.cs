@@ -12,16 +12,23 @@ internal sealed class StatePollingService(
     HomeModel home,
     IDeviceGateway gateway,
     HomeState state,
+    DeviceAvailability availability,
     TimeProvider timeProvider,
     IOptions<HomeOptions> options,
     ILogger<StatePollingService> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <summary> How often a device that is down is read, also when the polling is off: until it is found back, presses that need it do nothing. </summary>
+    private static readonly TimeSpan recoveryInterval = TimeSpan.FromSeconds(3);
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(PollAsync(stoppingToken), RecoverAsync(stoppingToken));
+
+    private async Task PollAsync(CancellationToken stoppingToken)
     {
         var interval = options.Value.StatePollInterval;
-        if (interval == TimeSpan.Zero || home.Entities.Count == 0)
+        if (interval == TimeSpan.Zero)
         {
             logger.LogInformation("State polling is off");
+            state.CompleteFirstReading();
             return;
         }
 
@@ -29,9 +36,20 @@ internal sealed class StatePollingService(
 
         do
         {
-            var values = await gateway.ReadAsync(home.Entities, stoppingToken);
-            state.SetAll(values, StateSource.Poll);
+            await state.ReadAsync(gateway, home.Entities, stoppingToken);
+            state.CompleteFirstReading();
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private async Task RecoverAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(recoveryInterval, timeProvider);
+
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            foreach (var device in home.Entities.GroupBy(gateway.DeviceOf).Where(x => x.Key != null && availability.IsDown(x.Key)))
+                await state.ReadAsync(gateway, device.ToList(), stoppingToken);
+        }
     }
 }

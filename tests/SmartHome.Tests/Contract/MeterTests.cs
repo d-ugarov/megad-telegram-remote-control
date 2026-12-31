@@ -492,8 +492,8 @@ public class MeterTests
 
         public Task<IReadOnlyList<StoredMeter>> LoadMetersAsync(CancellationToken cancellationToken) => storage.LoadMetersAsync(cancellationToken);
 
-        public Task SaveMetersAsync(IReadOnlyCollection<StoredMeter> meters, IReadOnlyCollection<StoredMeterDay> days, CancellationToken cancellationToken) =>
-            storage.SaveMetersAsync(meters, days, cancellationToken);
+        public Task SaveMeterAsync(StoredMeter meter, IReadOnlyCollection<StoredMeterDay> days, CancellationToken cancellationToken) =>
+            storage.SaveMeterAsync(meter, days, cancellationToken);
 
         public Task<IReadOnlyList<StoredMeterDay>> LoadMeterDaysAsync(string entityId, DateOnly from, CancellationToken cancellationToken) =>
             storage.LoadMeterDaysAsync(entityId, from, cancellationToken);

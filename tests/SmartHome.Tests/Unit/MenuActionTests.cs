@@ -11,13 +11,17 @@ public class MenuActionTests
     [
         new MenuAction.Dashboard(),
         new MenuAction.OpenPage("rooms"),
-        new MenuAction.Toggle("hall", "light.hall"),
+        new MenuAction.Switch("hall", "light.hall", SwitchCommand.On),
+        new MenuAction.Switch("hall", "light.hall", SwitchCommand.Toggle),
+        new MenuAction.Switch("engineering", "power.main_contactor", SwitchCommand.Off, new DateTimeOffset(2026, 10, 11, 12, 30, 0, TimeSpan.Zero)),
         new MenuAction.AskValve("water", "valve.bathroom", ValveCommand.Close),
-        new MenuAction.RunValve("water", "valve.bathroom", ValveCommand.Open),
+        new MenuAction.RunValve("water", "valve.bathroom", ValveCommand.Open, new DateTimeOffset(2026, 10, 11, 12, 30, 0, TimeSpan.Zero)),
+        new MenuAction.RunValve("water", "valve.bathroom", ValveCommand.Open, new DateTimeOffset(2026, 10, 11, 12, 30, 0, TimeSpan.Zero), Warned: true),
+        new MenuAction.RunValve("water", "valve.bathroom", ValveCommand.Close, new DateTimeOffset(2026, 10, 11, 12, 30, 0, TimeSpan.Zero)),
         new MenuAction.Automations(),
-        new MenuAction.ToggleAutomation("bathroom_fan"),
+        new MenuAction.SwitchAutomation("bathroom_fan", IsOn: true),
         new MenuAction.Schedules(),
-        new MenuAction.ToggleSchedule("floor_heating"),
+        new MenuAction.SwitchSchedule("floor_heating", IsOn: false),
         new MenuAction.OpenRun("floor_heating", 4),
         new MenuAction.ChangeRun("floor_heating", 1, new DateTimeOffset(2026, 10, 11, 0, 0, 0, TimeSpan.Zero), RunChange.EarlierQuarter),
         new MenuAction.Vacation(),
@@ -45,6 +49,10 @@ public class MenuActionTests
     [TestCase(null)]
     [TestCase("")]
     [TestCase("t:hall")]
+    [TestCase("t:hall:light.hall", TestName = "Switch without a command")]
+    [TestCase("t:hall:light.hall:3", TestName = "Undefined switch command")]
+    [TestCase("vr:water:valve.bathroom:0", TestName = "Yes without the time of the question")]
+    [TestCase("a:bathroom_fan:on", TestName = "Automation without a flag")]
     [TestCase("va:water:valve.bathroom:Explode")]
     [TestCase("a:bathroom_fan:extra")]
     [TestCase("sc:floor_heating:0:99999999999999:Skip", TestName = "Run time past the last date")]

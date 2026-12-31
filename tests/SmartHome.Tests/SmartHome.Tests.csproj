@@ -24,6 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SmartHome.Host\SmartHome.Host.csproj" />
     <ProjectReference Include="..\..\tools\SmartHome.ConfigConverter\SmartHome.ConfigConverter.csproj" />
+    <ProjectReference Include="..\..\tools\SmartHome.ScenarioDoc\SmartHome.ScenarioDoc.csproj" />
   </ItemGroup>
 
   <ItemGroup>

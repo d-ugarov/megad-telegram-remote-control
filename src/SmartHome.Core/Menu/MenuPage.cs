@@ -23,6 +23,8 @@ public static class MenuTexts
     public const string SubPageMark = " ▶";
     public const string Yes = "✅ Yes";
     public const string No = "✖️ No";
+    public const string SensorWet = "⚠️ The leak sensor is wet or was a few minutes ago. It does not fire again while it is wet: " +
+                                    "the controller will not close the valves by itself.";
     public const string PulseRunning = "⏳";
     public const string Automations = "⚙️ Automations";
     public const string AutomationsButton = "⚙️ Automations";

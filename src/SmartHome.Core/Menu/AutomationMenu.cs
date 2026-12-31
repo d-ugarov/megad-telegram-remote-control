@@ -32,15 +32,15 @@ public sealed class AutomationMenu(HomeModel home, AutomationEngine engine, Time
         return new MenuPage(MenuTexts.Automations, [text], buttons, [new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())]);
     }
 
-    public async Task<MenuPage> ToggleAsync(string automationId, CancellationToken cancellationToken)
+    public async Task<MenuPage> SwitchAsync(string automationId, bool isOn, CancellationToken cancellationToken)
     {
         var known = automationId == Automation.AutoOffId ? home.AutoOffSwitches.Count > 0 : home.FindAutomation(automationId) is {IsSchedule: false};
         if (known)
-            await engine.SwitchAsync(automationId, !engine.IsOn(automationId), cancellationToken);
+            await engine.SwitchAsync(automationId, isOn, cancellationToken);
 
         return Render();
     }
 
     private MenuButton Switch(string automationId, string name) =>
-        new($"{(engine.IsOn(automationId) ? MenuTexts.AutomationOn : MenuTexts.AutomationOff)} {name}", new MenuAction.ToggleAutomation(automationId));
+        new($"{(engine.IsOn(automationId) ? MenuTexts.AutomationOn : MenuTexts.AutomationOff)} {name}", new MenuAction.SwitchAutomation(automationId, !engine.IsOn(automationId)));
 }

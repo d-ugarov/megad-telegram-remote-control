@@ -36,8 +36,7 @@ public sealed class InputRuleEngine(
         if (rules.Count == 0)
             return false;
 
-        var snapshot = await gateway.ReadAsync(home.EntitiesReadOnPress(button.Id), cancellationToken);
-        state.SetAll(snapshot, StateSource.Poll);
+        var snapshot = await state.ReadAsync(gateway, home.EntitiesReadOnPress(button.Id), cancellationToken, skipUnavailable: true);
 
         var handled = false;
 

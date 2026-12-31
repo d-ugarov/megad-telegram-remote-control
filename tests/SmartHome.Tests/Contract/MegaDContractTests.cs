@@ -32,7 +32,15 @@ public class MegaDContractTests
     }
 
     [SetUp]
-    public void SetUp() => factory.Reset();
+    public async Task SetUp()
+    {
+        factory.Reset();
+
+        // One of the tests leaves the server thinking that a controller is down; a request of the controller says it is not.
+        foreach (var device in factory.Network.Devices.Keys)
+            await client.GetAsync($"/megad/{device}?pt=99");
+        factory.Reset();
+    }
 
     [Test]
     public async Task RuleMatched_CommandsSentBeforeResponse_200()

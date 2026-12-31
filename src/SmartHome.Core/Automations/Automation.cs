@@ -65,6 +65,9 @@ public abstract record AutomationCondition
     /// <summary> The state in memory: an unknown state does not hold. </summary>
     public sealed record StateIs(Entity Entity, OnOff State) : AutomationCondition;
 
+    /// <summary> No command is scheduled under this key. </summary>
+    public sealed record NotScheduled(string Key) : AutomationCondition;
+
     /// <summary> The trigger entity was in its previous state longer than this, e.g. the light was on for more than 20 minutes. </summary>
     public sealed record PreviousStateLongerThan(TimeSpan Duration) : AutomationCondition;
 

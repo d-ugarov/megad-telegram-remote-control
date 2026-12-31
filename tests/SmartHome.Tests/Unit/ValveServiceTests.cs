@@ -1,13 +1,12 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using SmartHome.Core.Common;
-using SmartHome.Core.Configuration;
 using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using SmartHome.Core.Valves;
+using SmartHome.Tests.Infrastructure;
 
 namespace SmartHome.Tests.Unit;
 
@@ -24,11 +23,11 @@ public class ValveServiceTests
     public void SetUp()
     {
         gateway = Substitute.For<IDeviceGateway>();
+        gateway.ValvesOnTheDeviceOf(valve).Returns([valve]);
         gateway.ReadAsync(default!, default).ReturnsForAnyArgs(new Dictionary<string, EntityValue> {[valve.Id] = new ValveValue(ValveActivity.Idle)});
         gateway.RunValveAsync(default!, default, default).ReturnsForAnyArgs(OperationResult.Ok());
 
-        service = new ValveService(gateway, new HomeEventBus(), time, Options.Create(new HomeOptions {ValvePulseTimeout = TimeSpan.FromSeconds(40)}),
-                                   NullLogger<ValveService>.Instance);
+        service = new ValveService(gateway, new HomeEventBus(), time, NullLogger<ValveService>.Instance);
     }
 
     [Test]
@@ -63,6 +62,19 @@ public class ValveServiceTests
             Assert.That(blocked, Is.EqualTo(ValveActivity.Closing));
             Assert.That(free, Is.EqualTo(ValveActivity.Idle));
         });
+    }
+
+    [Test]
+    public async Task ClockSetBack_DoesNotBlockTheValve()
+    {
+        var clock = new JumpingClock(new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero));
+        service = new ValveService(gateway, new HomeEventBus(), clock, NullLogger<ValveService>.Instance);
+        await service.RunAsync(valve, ValveCommand.Close, CancellationToken.None);
+
+        clock.Offset = TimeSpan.FromHours(-5);
+        clock.Inner.Advance(TimeSpan.FromSeconds(41));
+
+        Assert.That(service.ActivityOf(valve, new ValveValue(ValveActivity.Idle)), Is.EqualTo(ValveActivity.Idle));
     }
 
     [Test]

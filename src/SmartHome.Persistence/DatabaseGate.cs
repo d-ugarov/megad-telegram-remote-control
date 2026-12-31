@@ -15,20 +15,8 @@ internal sealed class DatabaseGate
         return new Exit(semaphore);
     }
 
-    public IDisposable Enter()
-    {
-        semaphore.Wait();
-        return new Exit(semaphore);
-    }
-
     private sealed class Exit(SemaphoreSlim semaphore) : IDisposable
     {
-        private int disposed;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref disposed, 1) == 0)
-                semaphore.Release();
-        }
+        public void Dispose() => semaphore.Release();
     }
 }

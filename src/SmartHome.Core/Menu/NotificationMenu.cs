@@ -22,10 +22,10 @@ public sealed class NotificationMenu(NotificationPreferences preferences)
                             [new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())]);
     }
 
-    public async Task<MenuPage> ChangeAsync(NotificationCategory category, NotificationMode mode, CancellationToken cancellationToken)
+    public async Task<MenuPage> ChangeAsync(NotificationCategory category, NotificationMode mode)
     {
         if (NotificationPreferences.Adjustable.Contains(category))
-            await preferences.SetAsync(category, mode, cancellationToken);
+            await preferences.SetAsync(category, mode);
 
         return Render();
     }

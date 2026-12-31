@@ -36,13 +36,18 @@ public sealed class TriggerOptions
 }
 
 /// <summary>
-/// One of: the state of a switch or a group (<see cref="Entity"/> + <see cref="Is"/>); how long the trigger entity was
-/// in its previous state - only for a trigger without <see cref="TriggerOptions.For"/>.
+/// One of: the state of a switch or a group (<see cref="Entity"/> + <see cref="Is"/>); nothing is scheduled under the key
+/// (<see cref="NotScheduled"/>); how long the trigger entity was in its previous state - only for a trigger without
+/// <see cref="TriggerOptions.For"/>.
 /// </summary>
 public sealed class AutomationConditionOptions
 {
     public string? Entity { get; init; }
     public OnOff? Is { get; init; }
+
+    /// <summary> The key of an <see cref="AutomationActionOptions.Schedule"/>: what it is going to do is left to it. </summary>
+    public string? NotScheduled { get; init; }
+
     public TimeSpan? PreviousStateLongerThan { get; init; }
     public TimeSpan? PreviousStateNotLongerThan { get; init; }
 }

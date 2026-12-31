@@ -8,6 +8,8 @@ public class StartupValidationTests
 {
     [TestCase("Telegram:AllowedUsers", null, "AllowedUsers is empty", TestName = "Empty AllowedUsers")]
     [TestCase("Telegram:NotificationChatId", null, "NotificationChatId is required", TestName = "No chat for notifications")]
+    [TestCase("Telegram:BotToken", "<secret>", "Telegram:BotToken does not look like a token", TestName = "Token not filled in")]
+    [TestCase("Telegram:BotToken", "123456", "Telegram:BotToken does not look like a token", TestName = "Half of a token")]
     [TestCase("Telegram:NotificationTopics:Leaks", "2", "unknown category 'Leaks'", TestName = "Topic of an unknown category")]
     [TestCase("Telegram:NotificationTopics:1", "2", "unknown category '1'", TestName = "Topic of a category by number")]
     [TestCase("Telegram:NotificationTopics:Security", "0", "the topic id must be positive", TestName = "Topic id zero")]
@@ -53,7 +55,6 @@ public class StartupValidationTests
     [TestCase("Home:TimeZone", null, "the readings of the meters are kept by the local days of the house", TestName = "Meters without a time zone")]
     [TestCase("MegaD:Controllers:1:Address", "http://megad-1.home", "Address must be an IP address - the requests of the controller are accepted only from it",
               TestName = "Controller by a host name")]
-    [TestCase("MegaD:MeterCountsPerPulse", "0", "MegaD:MeterCountsPerPulse must be positive", TestName = "No counts per pulse")]
     public async Task BrokenConfig_ServerDoesNotStart(string key, string? value, string reason)
     {
         await using var factory = new HomeServerFactory(House.Example, new Dictionary<string, string?> {[key] = value});

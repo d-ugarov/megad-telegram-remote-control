@@ -32,16 +32,16 @@ public sealed class ScheduleMenu(HomeModel home, AutomationEngine engine, HouseC
 
         var buttons = runs.Select(x => new MenuButton(RunText(x.Run!), new MenuAction.OpenRun(x.Rule.Automation.Id, x.Rule.Index))).ToList();
         buttons.AddRange(Schedules.Select(x => new MenuButton($"{(engine.IsOn(x.Id) ? MenuTexts.AutomationOn : MenuTexts.AutomationOff)} {x.Name}",
-                                                              new MenuAction.ToggleSchedule(x.Id))));
+                                                              new MenuAction.SwitchSchedule(x.Id, !engine.IsOn(x.Id)))));
         buttons.Add(new MenuButton(MenuTexts.VacationButton, new MenuAction.Vacation()));
 
         return new MenuPage(MenuTexts.Schedules, paragraphs, buttons, [new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())]);
     }
 
-    public async Task<MenuPage> ToggleAsync(string automationId, CancellationToken cancellationToken)
+    public async Task<MenuPage> SwitchAsync(string automationId, bool isOn, CancellationToken cancellationToken)
     {
         if (home.FindAutomation(automationId) is {IsSchedule: true})
-            await engine.SwitchAsync(automationId, !engine.IsOn(automationId), cancellationToken);
+            await engine.SwitchAsync(automationId, isOn, cancellationToken);
 
         return Render();
     }

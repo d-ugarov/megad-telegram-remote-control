@@ -6,7 +6,7 @@ public enum CounterStep
 {
     Forward,
 
-    /// <summary> An older count arrived after a newer one: a read of the device and its own request crossed. </summary>
+    /// <summary> A little behind the last count: an older count, not a round. </summary>
     Stale,
 
     /// <summary> The counter went round its modulus. </summary>
@@ -25,7 +25,10 @@ public enum CounterStep
 /// </summary>
 public static class PulseCounting
 {
-    /// <summary> Two reads of the device (the polling and a page) may come in either order: a count a little behind the last one is the older of the two. </summary>
+    /// <summary>
+    /// The state keeps the readings in order, so this is a guard: a count a little behind the last one adds nothing. A small count
+    /// is a restart nobody saw: the meter was at the start of its counter.
+    /// </summary>
     public const int StaleWindow = 16;
 
     /// <param name="restarted"> The device restarted since <paramref name="last"/> was seen. </param>
@@ -33,14 +36,15 @@ public static class PulseCounting
     /// <returns> The steps the counter made since <paramref name="last"/>. </returns>
     public static (int Steps, CounterStep Step) Next(int last, int count, PulseCounter counter, bool restarted, int maxWrapSteps)
     {
+        // A new count, so everything since the restart is in it - also when it is past the last one already, or just behind it.
+        if (restarted && count != last)
+            return (count, CounterStep.Restarted);
+
         if (count >= last)
             return (count - last, CounterStep.Forward);
 
-        if (last - count <= StaleWindow)
+        if (last - count <= StaleWindow && count > StaleWindow)
             return (0, CounterStep.Stale);
-
-        if (restarted)
-            return (count, CounterStep.Restarted);
 
         // A round seen by the server is a few steps. A restart taken for a round would add water that was never used; a round
         // taken for a restart loses at most the limit, and the owner is told to check the dial.

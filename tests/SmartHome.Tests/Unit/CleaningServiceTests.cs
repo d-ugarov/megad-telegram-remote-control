@@ -7,13 +7,12 @@ using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using SmartHome.Core.Home;
-using SmartHome.Core.Storage;
 using SmartHome.Core.Valves;
-using System.Globalization;
+using SmartHome.Tests.Infrastructure;
 
 namespace SmartHome.Tests.Unit;
 
-/// <summary> How long the leak protection is held back does not depend on the timer of the end or on a saved value. </summary>
+/// <summary> How long the leak protection is held back does not depend on the timer of the end. </summary>
 public class CleaningServiceTests
 {
     private static readonly DateTimeOffset start = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
@@ -28,7 +27,6 @@ public class CleaningServiceTests
                                           });
 
     private IDeviceGateway gateway = null!;
-    private IHomeStorage storage = null!;
 
     private Entity Valve => home.FindEntity("valve.shower")!;
     private Entity Sensor => home.FindEntity("sensor.shower_leak")!;
@@ -38,15 +36,14 @@ public class CleaningServiceTests
     {
         gateway = Substitute.For<IDeviceGateway>();
         gateway.LeakSensorOf(Valve).Returns(Sensor);
-        storage = Substitute.For<IHomeStorage>();
     }
 
     [Test]
-    public async Task TimerLate_OverByTheClock()
+    public void TimerLate_OverByTheClock()
     {
         var time = new TimersNeverFire(start);
         var service = Create(time);
-        await service.StartCleaningAsync(Valve, TimeSpan.FromMinutes(30), CancellationToken.None);
+        service.StartCleaning(Valve, TimeSpan.FromMinutes(30));
 
         time.Advance(TimeSpan.FromMinutes(29));
         var during = service.HoldsBack(Valve, Sensor);
@@ -61,18 +58,24 @@ public class CleaningServiceTests
         });
     }
 
-    [Test]
-    public async Task Restored_EndFurtherThanTheLongestCleaning_Shortened()
+    [TestCase(5, TestName = "Clock corrected forward")]
+    [TestCase(-5, TestName = "Clock corrected back")]
+    public void ClockCorrected_LastsAsLongAsChosen(int hours)
     {
-        // The clock of the machine was set back after the cleaning started.
-        var time = new TimersNeverFire(start);
-        storage.LoadSettingAsync("cleaning_until:valve.shower", Arg.Any<CancellationToken>())
-               .Returns((start + TimeSpan.FromHours(10)).ToString("O", CultureInfo.InvariantCulture));
+        var time = new JumpingClock(start);
         var service = Create(time);
+        service.StartCleaning(Valve, TimeSpan.FromMinutes(30));
 
-        await service.RestoreAsync(CancellationToken.None);
+        time.Offset = TimeSpan.FromHours(hours);
+        time.Inner.Advance(TimeSpan.FromMinutes(29));
+        var during = service.HoldsBack(Valve, Sensor);
+        time.Inner.Advance(TimeSpan.FromMinutes(1));
 
-        Assert.That(service.UntilOf(Valve), Is.EqualTo(start + CleaningService.MaxDuration));
+        Assert.Multiple(() =>
+        {
+            Assert.That(during, Is.True);
+            Assert.That(service.HoldsBack(Valve, Sensor), Is.False);
+        });
     }
 
     [Test]
@@ -80,15 +83,15 @@ public class CleaningServiceTests
     {
         var service = Create(new TimersNeverFire(start));
 
-        Assert.That(() => service.StartCleaningAsync(Valve, CleaningService.MaxDuration + TimeSpan.FromMinutes(1), CancellationToken.None),
+        Assert.That(() => service.StartCleaning(Valve, CleaningService.MaxDuration + TimeSpan.FromMinutes(1)),
                     Throws.InstanceOf<ArgumentOutOfRangeException>());
     }
 
     private CleaningService Create(TimeProvider time)
     {
         var events = new HomeEventBus();
-        var valves = new ValveService(gateway, events, time, Options.Create(new HomeOptions()), NullLogger<ValveService>.Instance);
-        return new CleaningService(home, gateway, valves, storage, events, time, Options.Create(new CleaningSettings {Enabled = true}), NullLogger<CleaningService>.Instance);
+        var valves = new ValveService(gateway, events, time, NullLogger<ValveService>.Instance);
+        return new CleaningService(home, gateway, valves, events, time, Options.Create(new CleaningSettings {Enabled = true}), NullLogger<CleaningService>.Instance);
     }
 
     private sealed class TimersNeverFire(DateTimeOffset now) : FakeTimeProvider(now)

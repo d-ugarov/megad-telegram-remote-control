@@ -20,22 +20,29 @@ public abstract record MenuAction
 
     public sealed record OpenPage(string PageId) : MenuAction;
 
-    public sealed record Toggle(string PageId, string EntityId) : MenuAction;
+    /// <param name="Command">
+    /// What the button sets, by the state the page showed: a second press, or a press on an old message, does not do the opposite.
+    /// <see cref="SwitchCommand.Toggle"/> - when the state was not known.
+    /// </param>
+    /// <param name="Confirmed"> When the question of <see cref="Entity.ConfirmOff"/> was asked; null - not asked. </param>
+    public sealed record Switch(string PageId, string EntityId, SwitchCommand Command, DateTimeOffset? Confirmed = null) : MenuAction;
 
     /// <summary> First press of a valve button: asks for a confirmation. </summary>
     public sealed record AskValve(string PageId, string EntityId, ValveCommand Command) : MenuAction;
 
-    public sealed record RunValve(string PageId, string EntityId, ValveCommand Command) : MenuAction;
+    /// <param name="Asked"> When the question was asked: an old "yes" asks again. </param>
+    /// <param name="Warned"> The question said that the leak sensor is wet. </param>
+    public sealed record RunValve(string PageId, string EntityId, ValveCommand Command, DateTimeOffset Asked, bool Warned = false) : MenuAction;
 
     /// <summary> The page of automations: on/off switches and what is scheduled. </summary>
     public sealed record Automations : MenuAction;
 
-    public sealed record ToggleAutomation(string AutomationId) : MenuAction;
+    public sealed record SwitchAutomation(string AutomationId, bool IsOn) : MenuAction;
 
     /// <summary> The page of schedules: their next runs, on/off switches and the vacation. </summary>
     public sealed record Schedules : MenuAction;
 
-    public sealed record ToggleSchedule(string AutomationId) : MenuAction;
+    public sealed record SwitchSchedule(string AutomationId, bool IsOn) : MenuAction;
 
     /// <summary> The page of the next run of a schedule rule. </summary>
     public sealed record OpenRun(string AutomationId, int RuleIndex) : MenuAction;
@@ -76,13 +83,14 @@ public abstract record MenuAction
     {
         Dashboard => "home",
         OpenPage x => Join("p", x.PageId),
-        Toggle x => Join("t", x.PageId, x.EntityId),
+        Switch {Confirmed: { } confirmed} x => Join("t", x.PageId, x.EntityId, Number((int)x.Command), Number(confirmed.ToUnixTimeSeconds())),
+        Switch x => Join("t", x.PageId, x.EntityId, Number((int)x.Command)),
         AskValve x => Join("va", x.PageId, x.EntityId, x.Command.ToString()),
-        RunValve x => Join("vr", x.PageId, x.EntityId, x.Command.ToString()),
+        RunValve x => Join("vr", x.PageId, x.EntityId, x.Command == ValveCommand.Close ? "1" : x.Warned ? "2" : "0", Number(x.Asked.ToUnixTimeSeconds())),
         Automations => "a",
-        ToggleAutomation x => Join("a", x.AutomationId),
+        SwitchAutomation x => Join("a", x.AutomationId, Flag(x.IsOn)),
         Schedules => "s",
-        ToggleSchedule x => Join("s", x.AutomationId),
+        SwitchSchedule x => Join("s", x.AutomationId, Flag(x.IsOn)),
         OpenRun x => Join("sr", x.AutomationId, Number(x.RuleIndex)),
         ChangeRun x => Join("sc", x.AutomationId, Number(x.RuleIndex), Number(x.RunTime.ToUnixTimeSeconds()), x.Change.ToString()),
         Vacation => "v",
@@ -106,13 +114,16 @@ public abstract record MenuAction
         return parts switch
         {
             ["p", var page] => new OpenPage(page),
-            ["t", var page, var entity] => new Toggle(page, entity),
+            ["t", var page, var entity, var command] when SwitchCommands(command) is { } c => new Switch(page, entity, c),
+            ["t", var page, var entity, var command, var confirmed] when SwitchCommands(command) is { } c && Time(confirmed) is { } time => new Switch(page, entity, c, time),
             ["va", var page, var entity, var command] when Enum.TryParse<ValveCommand>(command, out var c) => new AskValve(page, entity, c),
-            ["vr", var page, var entity, var command] when Enum.TryParse<ValveCommand>(command, out var c) => new RunValve(page, entity, c),
+            ["vr", var page, var entity, "0", var asked] when Time(asked) is { } time => new RunValve(page, entity, ValveCommand.Open, time),
+            ["vr", var page, var entity, "2", var asked] when Time(asked) is { } time => new RunValve(page, entity, ValveCommand.Open, time, Warned: true),
+            ["vr", var page, var entity, "1", var asked] when Time(asked) is { } time => new RunValve(page, entity, ValveCommand.Close, time),
             ["a"] => new Automations(),
-            ["a", var automation] => new ToggleAutomation(automation),
+            ["a", var automation, "0" or "1"] => new SwitchAutomation(automation, parts[2] == "1"),
             ["s"] => new Schedules(),
-            ["s", var automation] => new ToggleSchedule(automation),
+            ["s", var automation, "0" or "1"] => new SwitchSchedule(automation, parts[2] == "1"),
             ["sr", var automation, var rule] when int.TryParse(rule, CultureInfo.InvariantCulture, out var index) => new OpenRun(automation, index),
             ["sc", var automation, var rule, var time, var change]
                 when int.TryParse(rule, CultureInfo.InvariantCulture, out var index) && long.TryParse(time, CultureInfo.InvariantCulture, out var seconds) &&
@@ -135,6 +146,14 @@ public abstract record MenuAction
         };
     }
 
+    private static SwitchCommand? SwitchCommands(string text) => text switch
+    {
+        "0" => SwitchCommand.Off,
+        "1" => SwitchCommand.On,
+        "2" => SwitchCommand.Toggle,
+        _ => null,
+    };
+
     private static DateTimeOffset? Time(string text) =>
         long.TryParse(text, CultureInfo.InvariantCulture, out var seconds) && seconds >= 0 && seconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
             ? DateTimeOffset.FromUnixTimeSeconds(seconds)
@@ -143,6 +162,8 @@ public abstract record MenuAction
     public static int ByteLength(MenuAction action) => Encoding.UTF8.GetByteCount(action.Serialize());
 
     private static string Join(params string[] parts) => string.Join(separator, parts);
+
+    private static string Flag(bool value) => value ? "1" : "0";
 
     private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
 }

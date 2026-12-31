@@ -40,11 +40,11 @@ public class LocalRunTests
         var before = await client.GetStringAsync("/debug/menu?action=p:hall");
         var press = await client.GetAsync("/megad/1?pt=0&click=1");
         var after = await client.GetStringAsync("/debug/menu?action=p:hall");
-        var toggled = await client.GetStringAsync("/debug/menu?action=t:hall:light.hall");
+        var toggled = await client.GetStringAsync("/debug/menu?action=t:hall:light.hall:0");
 
         Assert.Multiple(() =>
         {
-            Assert.That(before, Does.StartWith("Hall").And.Contain("[🔘 Light]  /debug/menu?action=t%3Ahall%3Alight.hall"));
+            Assert.That(before, Does.StartWith("Hall").And.Contain("[🔘 Light]  /debug/menu?action=t%3Ahall%3Alight.hall%3A1"));
             Assert.That(press.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(after, Does.Contain("[🟢 Light]"));
             Assert.That(toggled, Does.Contain("[🔘 Light]"));
@@ -124,7 +124,7 @@ public class LocalRunTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (!automations.Contains("Hall light", StringComparison.Ordinal) && !timeout.IsCancellationRequested)
             automations = await client.GetStringAsync("/debug/menu?action=a", CancellationToken.None);
-        var turnedOff = await client.GetStringAsync("/debug/menu?action=a%3Aauto_off");
+        var turnedOff = await client.GetStringAsync("/debug/menu?action=a%3Aauto_off%3A0");
 
         Assert.Multiple(() =>
         {

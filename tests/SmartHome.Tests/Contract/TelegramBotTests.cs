@@ -81,7 +81,7 @@ public class TelegramBotTests
         Assert.Multiple(() =>
         {
             Assert.That(bedroom.Find("Night light").Text, Is.EqualTo("🟢 Night light"));
-            Assert.That(factory.Network.Commands, Is.EqualTo(new[] {new MegaDCommand("2", 10, "2")}));
+            Assert.That(factory.Network.Commands, Is.EqualTo(new[] {new MegaDCommand("2", 10, "0")}), "off, not a toggle: it was shown on");
             Assert.That(redrawn.Text, Is.EqualTo("Bedroom"));
             Assert.That(redrawn.Find("Night light").Text, Is.EqualTo("🔘 Night light"));
         });

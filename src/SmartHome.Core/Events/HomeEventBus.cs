@@ -19,6 +19,9 @@ public sealed class HomeEventBus
     public void Publish(HomeEvent homeEvent) => channel.Writer.TryWrite(homeEvent);
 
     internal ChannelReader<HomeEvent> Reader => channel.Reader;
+
+    /// <summary> The next event not handled yet; null - none. For tests of the services that publish. </summary>
+    public HomeEvent? TryTake() => channel.Reader.TryRead(out var homeEvent) ? homeEvent : null;
 }
 
 internal sealed class HomeEventDispatcher(HomeEventBus bus, IEnumerable<IHomeEventHandler> handlers, ILogger<HomeEventDispatcher> logger) : BackgroundService

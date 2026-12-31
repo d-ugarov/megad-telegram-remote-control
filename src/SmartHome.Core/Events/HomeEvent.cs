@@ -1,4 +1,5 @@
 using SmartHome.Core.Common;
+using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.State;
 
@@ -45,17 +46,26 @@ public sealed record CleaningStarted(Entity Valve, DateTimeOffset Until) : HomeE
 /// <summary> The leak sensor fired while the bathroom is being cleaned: the valves were not closed. </summary>
 public sealed record LeakHeldBack(Entity Valve, Entity Sensor) : HomeEvent;
 
-public sealed record CleaningEnded(Entity Valve, CleaningEnd End) : HomeEvent;
+/// <summary> The leak sensor was read after a cleaning; after a start of the server or the controller - only when it is wet. </summary>
+public sealed record LeakSensorChecked(Entity Valve, SensorCheck Sensor) : HomeEvent;
 
-public enum CleaningEnd
+public enum SensorCheck
 {
-    SensorDry,
+    Dry,
 
-    /// <summary> The sensor reports only when it gets wet: the valves are closed at the end. </summary>
-    SensorWet,
+    /// <summary> The sensor reports only when it gets wet, so the server closes the valves. </summary>
+    Wet,
 
-    SensorNotRead,
+    NotRead,
 }
+
+/// <summary> The sensor is wet, and the valves could not be closed: somebody has to close the water by hand. </summary>
+public sealed record ValveNotClosed(Entity Valve, string Reason) : HomeEvent;
+
+/// <summary>
+/// The leak sensor is wet, and its device has not reported it: the water came while the server, the device or the network was down.
+/// </summary>
+public sealed record LeakFound(Entity Valve, Entity Sensor) : HomeEvent;
 
 /// <param name="Previous"> Null - the first reading of the meter. </param>
 public sealed record MeterReadingEntered(Entity Meter, decimal Reading, decimal? Previous) : HomeEvent;
@@ -66,10 +76,28 @@ public sealed record MeterReadingEntered(Entity Meter, decimal Reading, decimal?
 /// </summary>
 public sealed record MeterCounterReset(Entity Meter, int From, int To) : HomeEvent;
 
+/// <summary> A device has not answered for <see cref="DeviceAvailability.UnavailableAfter"/>. </summary>
+public sealed record DeviceUnavailable(DeviceInfo Device, string Error) : HomeEvent;
+
+/// <summary> A device reported as unavailable answers again. </summary>
+public sealed record DeviceAvailable(DeviceInfo Device, TimeSpan Outage) : HomeEvent;
+
+/// <param name="Downtime"> Since the previous run stopped normally; null - there was none, it crashed, or nothing is known. </param>
+/// <param name="Crashes"> Runs that did not stop normally since the last message about a start; 0 - a normal start. </param>
+public sealed record ServerStarted(string Version, TimeSpan? Downtime, int Crashes) : HomeEvent;
+
 /// <summary> Something the owner has to look at: the server works, but not fully. </summary>
 public sealed record ServerProblem(string Text) : HomeEvent;
 
-/// <summary> A scheduled action was not done: the server was down past <see cref="Automations.AutomationSettings.MaxLateness"/>. </summary>
+/// <summary> What changes cannot be saved: the server works from memory and will forget them with a restart. </summary>
+public sealed record StorageUnavailable(string Error) : HomeEvent;
+
+public sealed record StorageAvailable(TimeSpan Outage) : HomeEvent;
+
+/// <summary> A command that did not get through was sent again and again, and the server has given up. </summary>
+public sealed record AutomationGaveUp(string Origin, Entity Target, OnOff Command, TimeSpan Late) : HomeEvent;
+
+/// <summary> A scheduled action was not done: the server was down past <see cref="Automations.AutomationEngine.MaxLateness"/>. </summary>
 public sealed record DelayedActionDropped(string Origin, string Action, TimeSpan Late) : HomeEvent;
 
 public abstract record CommandOutcome
@@ -80,7 +108,8 @@ public abstract record CommandOutcome
     public sealed record Skipped(OnOff State) : CommandOutcome;
 
     /// <summary> A valve pulse is already running. </summary>
-    public sealed record Busy : CommandOutcome;
+    /// <param name="IsSame"> The relay of this very command is on. </param>
+    public sealed record Busy(bool IsSame) : CommandOutcome;
 
     /// <summary> A schedule did not send the command, as the owner asked from the menu. </summary>
     public sealed record Withheld(WithheldReason Reason) : CommandOutcome;

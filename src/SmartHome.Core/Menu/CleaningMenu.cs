@@ -22,33 +22,33 @@ public sealed class CleaningMenu(CleaningService cleaning, HouseClock clock)
         var until = cleaning.UntilOf(item.Entity);
 
         var text = until is { } end
-            ? $"Until {Time(end)} the leak sensor does not close the valves. Then it does again, and if it is still wet, the valves are closed. " +
+            ? $"Until {Time(end)} the leak sensor does not close the valves. Then it does again, and if it is still wet, the valves are closed. A restart of the server ends the cleaning. " +
               "A button below sets the end anew, from now."
             : "The leak sensor closes the valves. During the cleaning it does not, for the time chosen below.";
 
         var buttons = new List<MenuButton>
         {
-            Change("30 min", CleaningChange.HalfHour),
-            Change("1 h", CleaningChange.Hour),
-            Change("2 h", CleaningChange.TwoHours),
+            Button("30 min", CleaningChange.HalfHour),
+            Button("1 h", CleaningChange.Hour),
+            Button("2 h", CleaningChange.TwoHours),
         };
         if (until != null)
-            buttons.Add(Change("⏹ End the cleaning", CleaningChange.End));
+            buttons.Add(Button("⏹ End the cleaning", CleaningChange.End));
 
         return new MenuPage($"{MenuTexts.CleaningMark} {item.Entity.Name}",
                             [text],
                             buttons,
                             [new MenuButton(MenuTexts.BackButton, new MenuAction.OpenPage(page.Id)), new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())]);
 
-        MenuButton Change(string buttonText, CleaningChange change) => new(buttonText, new MenuAction.ChangeCleaning(page.Id, item.Entity.Id, change));
+        MenuButton Button(string buttonText, CleaningChange change) => new(buttonText, new MenuAction.ChangeCleaning(page.Id, item.Entity.Id, change));
     }
 
-    public async Task<MenuPage> ChangeAsync(MenuPageNode page, MenuItem item, CleaningChange change, CancellationToken cancellationToken)
+    public MenuPage Change(MenuPageNode page, MenuItem item, CleaningChange change)
     {
         if (change == CleaningChange.End)
-            await cleaning.EndCleaningAsync(item.Entity, cancellationToken);
+            cleaning.EndCleaning(item.Entity);
         else
-            await cleaning.StartCleaningAsync(item.Entity, Duration(change), cancellationToken);
+            cleaning.StartCleaning(item.Entity, Duration(change));
 
         return Render(page, item);
     }

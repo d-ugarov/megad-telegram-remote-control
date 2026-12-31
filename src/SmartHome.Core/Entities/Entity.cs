@@ -11,6 +11,9 @@ public sealed record Entity(string Id, string Name, EntityType Type, StateIcons?
     /// <summary> A switch left on longer than this is turned off by the server; null - never. </summary>
     public TimeSpan? AutoOffAfter { get; init; }
 
+    /// <summary> Turning it off from the menu asks for a confirmation: half of the flat hangs on it. </summary>
+    public bool ConfirmOff { get; init; }
+
     /// <summary> Switches of a <see cref="EntityType.Group"/>. </summary>
     public IReadOnlyList<Entity> Members { get; init; } = [];
 

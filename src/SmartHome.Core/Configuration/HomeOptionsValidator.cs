@@ -11,6 +11,9 @@ public sealed partial class HomeOptionsValidator : IValidateOptions<HomeOptions>
     /// <summary> Pauses of input rules delay the answer to the controller; longer waits are automations. </summary>
     public static readonly TimeSpan MaxRuleDelay = TimeSpan.FromSeconds(5);
 
+    /// <summary> Ten digits of Unix time are enough till 2286. </summary>
+    private static readonly DateTimeOffset longestTime = DateTimeOffset.FromUnixTimeSeconds(9_999_999_999);
+
     public ValidateOptionsResult Validate(string? name, HomeOptions options)
     {
         var errors = new List<string>();
@@ -24,8 +27,6 @@ public sealed partial class HomeOptionsValidator : IValidateOptions<HomeOptions>
         if (options.StatePollInterval < TimeSpan.Zero)
             errors.Add($"{HomeOptions.Section}:{nameof(HomeOptions.StatePollInterval)} must not be negative");
 
-        if (options.ValvePulseTimeout <= TimeSpan.Zero)
-            errors.Add($"{HomeOptions.Section}:{nameof(HomeOptions.ValvePulseTimeout)} must be positive");
 
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
@@ -54,6 +55,9 @@ public sealed partial class HomeOptionsValidator : IValidateOptions<HomeOptions>
                 errors.Add($"Entity '{entity.Id}': AutoOffAfter is only for switches");
             else if (entity.AutoOffAfter <= TimeSpan.Zero)
                 errors.Add($"Entity '{entity.Id}': AutoOffAfter must be positive");
+
+            if (entity.ConfirmOff && entity.Type != EntityType.Switch)
+                errors.Add($"Entity '{entity.Id}': ConfirmOff is only for switches");
 
             if (entity.Type != EntityType.Group && entity.Members.Count > 0)
                 errors.Add($"Entity '{entity.Id}': Members are only for groups");
@@ -134,9 +138,9 @@ public sealed partial class HomeOptionsValidator : IValidateOptions<HomeOptions>
 
                 MenuAction action = item switch
                 {
-                    {Valve: { } command} => new MenuAction.RunValve(page.Id, item.Entity, command),
+                    {Valve: { } command} => new MenuAction.RunValve(page.Id, item.Entity, command, longestTime),
                     {Cleaning: true} => new MenuAction.ChangeCleaning(page.Id, item.Entity, Enum.GetValues<CleaningChange>().MaxBy(x => x.ToString().Length)),
-                    _ => new MenuAction.Toggle(page.Id, item.Entity),
+                    _ => LongestSwitch(page, entity),
                 };
 
                 if (MenuAction.ByteLength(action) > MenuAction.MaxLength)
@@ -150,13 +154,15 @@ public sealed partial class HomeOptionsValidator : IValidateOptions<HomeOptions>
         foreach (var page in pages)
             ValidatePage(page);
 
-        // "now on" lists can toggle any switch
-        var longestSwitch = entities.Values.Where(x => x.Type == EntityType.Switch).MaxBy(x => x.Id.Length);
+        // "now on" lists have a button for any switch
         foreach (var page in Flatten(pages).Where(x => x.ListSwitches != null))
         {
-            if (longestSwitch != null && MenuAction.ByteLength(new MenuAction.Toggle(page.Id, longestSwitch.Id)) > MenuAction.MaxLength)
-                errors.Add($"Menu page '{page.Id}': ids of the page and '{longestSwitch.Id}' are too long for a Telegram button (64 bytes)");
+            foreach (var entity in entities.Values.Where(x => x.Type == EntityType.Switch && MenuAction.ByteLength(LongestSwitch(page, x)) > MenuAction.MaxLength))
+                errors.Add($"Menu page '{page.Id}': ids of the page and '{entity.Id}' are too long for a Telegram button (64 bytes)");
         }
+
+        static MenuAction LongestSwitch(MenuPageOptions page, EntityOptions entity) =>
+            new MenuAction.Switch(page.Id, entity.Id, SwitchCommand.Off, entity.ConfirmOff ? longestTime : null);
     }
 
     private static void ValidateRules(List<InputRuleOptions> rules, Dictionary<string, EntityOptions> entities, List<string> errors)

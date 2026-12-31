@@ -37,7 +37,8 @@ public static class InvokeOperations
 
     private static void Log(ILogger logger, string operation, Exception e)
     {
-        if (e is OperationCanceledException)
+        // The timeout of an HttpClient is a cancellation too, but it is a failure: nobody asked for it.
+        if (e is OperationCanceledException {InnerException: not TimeoutException})
             logger.LogDebug("{Operation}: cancelled", operation);
         else
             logger.LogError(e, "{Operation}: {Error}", operation, e.Message);

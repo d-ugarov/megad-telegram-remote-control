@@ -304,12 +304,12 @@ public class ScheduleTests
     public async Task TurnedOffFromTheMenu_NothingRuns_TurnedOnAgain_FromNow()
     {
         await ArmedAsync();
-        var off = await Menu.HandleAsync(new MenuAction.ToggleSchedule(Schedule), CancellationToken.None);
+        var off = await Menu.HandleAsync(new MenuAction.SwitchSchedule(Schedule, IsOn: false), CancellationToken.None);
         Advance(Local(10, 21, 30) - time.GetUtcNow());
         await QuietAsync();
         var whileOff = Commands.ToList();
 
-        var on = await Menu.HandleAsync(new MenuAction.ToggleSchedule(Schedule), CancellationToken.None);
+        var on = await Menu.HandleAsync(new MenuAction.SwitchSchedule(Schedule, IsOn: true), CancellationToken.None);
 
         Assert.Multiple(() =>
         {
@@ -319,6 +319,95 @@ public class ScheduleTests
             Assert.That(on.Buttons[0].Text, Is.EqualTo("tomorrow 03:00 — Floor heating: off"), "21:00 was missed while off: not done");
             Assert.That(Commands, Is.Empty);
         });
+    }
+
+    [Test]
+    public async Task ControllerDownAtTheRun_SentAgainUntilDone_OwnerToldOfTheFailureAndOfTheEnd()
+    {
+        await ArmedAsync();
+        await RunUntilAsync(Local(10, 21));
+        await CommandAsync(heatingOn);
+        factory.Network.Devices["2"].IsOffline = true;
+
+        Advance(Local(11, 3) - time.GetUtcNow());
+        await NotificationAsync(Heating + " off — ⚠️ failed");
+        for (var i = 0; i < 5; i++)
+        {
+            Advance(TimeSpan.FromMinutes(1));
+            await QuietAsync();
+        }
+
+        factory.Network.Devices["2"].IsOffline = false;
+        Advance(TimeSpan.FromSeconds(3));
+        await QuietAsync();
+        Advance(TimeSpan.FromMinutes(1));
+        await CommandAsync(heatingOff);
+        await NotificationAsync(Heating + " off — OK");
+        await QuietAsync();
+
+        var told = factory.Network.Telegram.Calls.Where(x => x.Method == "sendMessage").Select(x => x.Body["text"]!.GetValue<string>()).Where(x => x.StartsWith(Heating + " off")).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(told, Has.Count.EqualTo(2), "not a message a minute");
+            Assert.That(Engine.Pending.Where(x => x.FailedSince != null), Is.Empty);
+            Assert.That(Engine.Pending.Count(x => x.Work is DelayedWork.Run), Is.EqualTo(5), "the next runs stay");
+        });
+    }
+
+    [Test]
+    public async Task FailedOn_ReplacedByTheNextOff()
+    {
+        await ArmedAsync();
+        factory.Network.Devices["2"].IsOffline = true;
+        await RunUntilAsync(Local(10, 21));
+        await NotificationAsync(Heating + " on — ⚠️ failed");
+        await RunUntilAsync(Local(11, 3));
+
+        factory.Network.Devices["2"].IsOffline = false;
+        for (var i = 0; i < 3; i++)
+        {
+            Advance(TimeSpan.FromMinutes(1));
+            await QuietAsync();
+        }
+
+        Assert.That(Commands, Does.Not.Contain(heatingOn), "the heating must not come on after it was to go off");
+    }
+
+    [Test]
+    public async Task Restart_FailedCommandStillSent()
+    {
+        var data = TempDirectory.Create();
+        await StopAsync();
+        Start(Local(11, 2, 59), data);
+        await ArmedAsync();
+        factory.Network.Devices["2"].Set(11, true);
+        factory.Network.Devices["2"].IsOffline = true;
+        Advance(TimeSpan.FromMinutes(1));
+        await WaitUntilAsync(() => Engine.Pending.Any(x => x.Key == "retry:heater.floor"), "sent again later");
+        // Failed again: the record is still there after the restart.
+        var first = Engine.Pending.Single(x => x.Key == "retry:heater.floor").Due;
+        Advance(TimeSpan.FromMinutes(1));
+        await WaitUntilAsync(() => Engine.Pending.Any(x => x.Key == "retry:heater.floor" && x.Due > first), "sent again once more");
+        await QuietAsync();
+
+        await StopAsync();
+        Start(Local(11, 3, 10), data, beforeStart: x => x.Network.Devices["2"].Set(11, true));
+
+        await CommandAsync(heatingOff);
+        TempDirectory.Delete(data);
+    }
+
+    [Test]
+    public async Task ClockCorrectedForward_OverdueRunDoneWithinAMinute()
+    {
+        // After a power cut the clock is behind until the network corrects it; nothing else happens in the house at night.
+        await ArmedAsync();
+        time.AdjustTime(Local(10, 21, 5));
+        await QuietAsync();
+
+        Advance(TimeSpan.FromMinutes(1));
+
+        await CommandAsync(heatingOn);
     }
 
     [Test]
@@ -385,7 +474,7 @@ public class ScheduleTests
     /// <summary> Local time of the house, October 2026 (BST, UTC+1). </summary>
     private static DateTimeOffset Local(int day, int hour, int minute = 0) => new(2026, 10, day, hour, minute, 0, TimeSpan.FromHours(1));
 
-    private void Start(DateTimeOffset now, string? dataDirectory = null, Dictionary<string, string?>? settings = null)
+    private void Start(DateTimeOffset now, string? dataDirectory = null, Dictionary<string, string?>? settings = null, Action<HomeServerFactory>? beforeStart = null)
     {
         time = new FakeTimeProvider(now);
         var all = new Dictionary<string, string?> {["Automation:Enabled"] = "true", ["Automation:SchedulesEnabled"] = "true"};
@@ -397,6 +486,7 @@ public class ScheduleTests
         factory = new HomeServerFactory(House.Example, all, services => services.AddSingleton<TimeProvider>(time));
         // The snapshot of the controller has the heating on.
         factory.Network.Devices["2"].Set(11, false);
+        beforeStart?.Invoke(factory);
         client = factory.CreateClient();
     }
 

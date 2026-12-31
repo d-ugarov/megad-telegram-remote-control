@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Home;
 using System.Net;
@@ -73,6 +74,13 @@ internal sealed class MegaDBindings
         FindValve(valve) is { } binding && FindPort(binding.Controller, binding.CloseInput) is {Entity.Type: EntityType.Sensor} sensor ? sensor.Entity : null;
 
     public MegaDController? ControllerOf(Entity entity) => FindPort(entity)?.Controller ?? FindValve(entity)?.Controller;
+
+    public DeviceInfo InfoOf(MegaDController controller) =>
+        new($"megad:{controller.Id}", controller.Name, GuardsLeaks: valves.Values.Any(x => x.Controller == controller));
+
+    /// <summary> Up to the last port the house uses. </summary>
+    public int PortCountOf(MegaDController controller) =>
+        byPort.Keys.Concat(valveRelays.Keys).Where(x => x.Controller == controller.Id).Select(x => x.Port + 1).DefaultIfEmpty(1).Max();
 
     public IEnumerable<Entity> EntitiesOf(MegaDController controller) =>
         byEntity.Values.Where(x => x.Controller == controller).Select(x => x.Entity)

@@ -30,11 +30,17 @@ internal sealed class TelegramBotService(
             return;
         }
 
-        var bot = clientProvider.Client;
-        bot.StartReceiving(OnUpdateAsync, OnErrorAsync, new ReceiverOptions(), stoppingToken);
+        // The house works without the bot, not the other way round: whatever is wrong with it must not stop the server.
+        var started = await InvokeOperations.InvokeAsync(logger, "Telegram: start the bot", () =>
+        {
+            clientProvider.Client.StartReceiving(OnUpdateAsync, OnErrorAsync, new ReceiverOptions(), stoppingToken);
+            return Task.CompletedTask;
+        });
+        if (!started.IsSuccess)
+            return;
 
         await InvokeOperations.InvokeAsync(logger, "Telegram: set commands",
-                                           () => bot.SetMyCommands([new BotCommand {Command = "dashboard", Description = MenuTexts.Dashboard}],
+                                           () => clientProvider.Client.SetMyCommands([new BotCommand {Command = "dashboard", Description = MenuTexts.Dashboard}],
                                                                    cancellationToken: stoppingToken));
         logger.LogInformation("Telegram bot started");
     }

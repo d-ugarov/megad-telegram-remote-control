@@ -6,9 +6,6 @@ using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using SmartHome.Core.Home;
-using SmartHome.Core.Storage;
-using System.Collections.Concurrent;
-using System.Globalization;
 
 namespace SmartHome.Core.Valves;
 
@@ -16,18 +13,19 @@ namespace SmartHome.Core.Valves;
 /// Cleaning of a bathroom: for a while its leak sensor does not close the valves, so the floor can be washed.
 /// <para>
 /// The controller closes the valves by itself unless the server answers 200 to the sensor, so the server answers 200
-/// only while the cleaning lasts: a server that is down, hung or unreachable leaves the protection on. The end is
-/// checked against the clock on every event; the timer only does the check below. The sensor reports when it gets wet,
-/// not while it is wet: at the end the server reads it (<see cref="EndReads"/> times: the contact flickers) and closes the
-/// valves when it is still wet. The end is saved and
-/// restored by <see cref="Storage.HomeStartup"/>; one that passed while the server was down is checked after the start.
+/// only while the cleaning lasts: a server that is down, hung or unreachable leaves the protection on. The end is looked at on
+/// every event, by the monotonic clock: neither a late timer nor a corrected clock holds the sensor back for longer. Nothing is
+/// saved: a restart of the server ends the cleaning.
+/// </para>
+/// <para>
+/// The sensor reports when it gets wet, not while it is wet. So whenever nobody may have acted on a wet one - after a cleaning, after
+/// a start of the server or of the controller, which may have cut a pulse short - the server reads it and closes the valves.
 /// </para>
 /// </summary>
 public sealed class CleaningService(
     HomeModel home,
     IDeviceGateway gateway,
     ValveService valves,
-    IHomeStorage storage,
     HomeEventBus events,
     TimeProvider timeProvider,
     IOptions<CleaningSettings> settings,
@@ -35,22 +33,18 @@ public sealed class CleaningService(
 {
     public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(2);
 
-    /// <summary> The contact of a wet sensor flickers: the end reads it this many times, a second apart; one "on" is wet. </summary>
+    /// <summary> The contact of a wet sensor flickers: a check reads it this many times, a second apart; one "on" is wet. </summary>
     public const int EndReads = 3;
 
-    /// <summary> Long enough for a pulse of the other line (25 s) to end and for a short drop of the network. </summary>
-    public const int CloseAttempts = 12;
+    /// <summary> So many failures to close in a row (two minutes) - and somebody has to do it by hand. </summary>
+    private const int FailuresToTell = 12;
 
-    public static readonly TimeSpan CloseRetryDelay = TimeSpan.FromSeconds(10);
-
-    private const string KeyPrefix = "cleaning_until:";
+    /// <summary> Shorter than a pulse (25 s): the one whose answer got lost is seen on the relay. </summary>
+    private static readonly TimeSpan retryDelay = TimeSpan.FromSeconds(10);
 
     private readonly Lock sync = new();
     private readonly Dictionary<string, Cleaning> cleanings = [];
-
-    // Starts and ends of a valve one at a time, with their reads and writes: an end that is still checking the sensor does
-    // not delete the saved end of a cleaning started after it. Per valve: closing one bathroom does not hold up the other.
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> changes = new();
+    private readonly Dictionary<string, CancellationTokenSource> checks = [];
     private readonly CancellationTokenSource stopping = new();
 
     public bool IsAvailable => settings.Value.Enabled;
@@ -59,7 +53,7 @@ public sealed class CleaningService(
     public DateTimeOffset? UntilOf(Entity valve)
     {
         lock (sync)
-            return cleanings.GetValueOrDefault(valve.Id) is { } cleaning && cleaning.Until > timeProvider.GetUtcNow() ? cleaning.Until : null;
+            return cleanings.GetValueOrDefault(valve.Id) is { } cleaning && Remaining(cleaning) is var left && left > TimeSpan.Zero ? timeProvider.GetUtcNow() + left : null;
     }
 
     /// <summary> True - the leak sensor fired during the cleaning: the controller must not close the valve. </summary>
@@ -74,7 +68,7 @@ public sealed class CleaningService(
     }
 
     /// <summary> Starts the cleaning or moves its end: <paramref name="duration"/> from now. </summary>
-    public async Task StartCleaningAsync(Entity valve, TimeSpan duration, CancellationToken cancellationToken)
+    public void StartCleaning(Entity valve, TimeSpan duration)
     {
         if (!IsAvailable || gateway.LeakSensorOf(valve) == null)
             throw new InvalidOperationException($"{valve.Id} cannot be cleaned");
@@ -82,59 +76,59 @@ public sealed class CleaningService(
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(duration, MaxDuration);
 
-        var valveChanges = ChangesOf(valve);
-        await valveChanges.WaitAsync(cancellationToken);
-        try
+        var cleaning = new Cleaning(timeProvider.GetTimestamp(), duration);
+        lock (sync)
         {
-            var until = timeProvider.GetUtcNow() + duration;
-            lock (sync)
-                Arm(valve, until);
+            // The check of the previous cleaning gives way: the new one ends with a check as well.
+            StopCheck(valve);
+            Remove(valve);
+            cleanings[valve.Id] = cleaning;
 
-            logger.LogInformation("Cleaning of {Valve} until {Until:O}", valve.Id, until);
-            events.Publish(new CleaningStarted(valve, until));
-            await InvokeOperations.InvokeAsync(logger, $"Save the cleaning of {valve.Id}",
-                                               () => storage.SaveSettingAsync(Key(valve), until.ToString("O", CultureInfo.InvariantCulture), CancellationToken.None));
+            // Not on the thread of the timer.
+            cleaning.Timer = timeProvider.CreateTimer(_ => Task.Run(() => End(valve, cleaning)), null, duration, Timeout.InfiniteTimeSpan);
         }
-        finally
-        {
-            valveChanges.Release();
-        }
+
+        var until = timeProvider.GetUtcNow() + duration;
+        logger.LogInformation("Cleaning of {Valve} until {Until:O}", valve.Id, until);
+        events.Publish(new CleaningStarted(valve, until));
     }
 
     /// <summary>
     /// When this returns, the leak sensor closes the valves again. The sensor is checked in the background: the bot is not held up
     /// while the valves are being closed.
     /// </summary>
-    public async Task EndCleaningAsync(Entity valve, CancellationToken cancellationToken)
-    {
-        // Nothing to end, or the timer is ending it already.
-        if (UntilOf(valve) == null)
-            return;
+    public void EndCleaning(Entity valve) => End(valve, expected: null);
 
-        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ = Task.Run(() => EndAsync(valve, expected: null, stopping.Token, removed), CancellationToken.None);
-        await removed.Task.WaitAsync(cancellationToken);
+    /// <summary>
+    /// A person has opened the water, warned about the wet sensor: what is left of the check must not close it again behind their back.
+    /// </summary>
+    public void DropCheck(Entity valve)
+    {
+        lock (sync)
+            StopCheck(valve);
     }
 
-    /// <summary> The cleanings saved before the restart; also when <see cref="IsAvailable"/> is off, so that their ends are checked. </summary>
-    public async Task RestoreAsync(CancellationToken cancellationToken)
+    /// <summary> The server or the controller of the valve has started: nobody may have closed the valve over a wet sensor. </summary>
+    public void CheckAfterStart(Entity valve)
     {
-        foreach (var valve in home.Entities.Where(x => x.Type == EntityType.Valve && gateway.LeakSensorOf(x) != null))
+        if (!IsAvailable || gateway.LeakSensorOf(valve) == null)
+            return;
+
+        lock (sync)
         {
-            if (await storage.LoadSettingAsync(Key(valve), cancellationToken) is not { } text ||
-                !DateTimeOffset.TryParseExact(text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var until))
-                continue;
-
-            // A clock set back must not stretch the cleaning.
-            var latest = timeProvider.GetUtcNow() + MaxDuration;
-            lock (sync)
-                Arm(valve, until < latest ? until : latest);
-
-            logger.LogInformation("Cleaning of {Valve} restored, until {Until:O}", valve.Id, until);
+            // A cleaning ends with a check, and a check that is running goes on.
+            if (!cleanings.ContainsKey(valve.Id) && !checks.ContainsKey(valve.Id))
+                StartCheck(valve, wasCleaned: false);
         }
     }
 
-    Task IHostedService.StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    Task IHostedService.StartAsync(CancellationToken cancellationToken)
+    {
+        foreach (var valve in home.Entities.Where(x => x.Type == EntityType.Valve))
+            CheckAfterStart(valve);
+
+        return Task.CompletedTask;
+    }
 
     Task IHostedService.StopAsync(CancellationToken cancellationToken)
     {
@@ -142,81 +136,121 @@ public sealed class CleaningService(
         lock (sync)
         {
             foreach (var cleaning in cleanings.Values)
-                cleaning.Timer.Dispose();
+                cleaning.Timer?.Dispose();
         }
 
         return Task.CompletedTask;
     }
 
-    /// <summary> Under <see cref="sync"/>. An end in the past is checked right away. </summary>
-    private void Arm(Entity valve, DateTimeOffset until)
-    {
-        if (cleanings.Remove(valve.Id, out var previous))
-            previous.Timer.Dispose();
+    private TimeSpan Remaining(Cleaning cleaning) => cleaning.Duration - timeProvider.GetElapsedTime(cleaning.StartedAt);
 
-        // Not on the thread of the timer: a timer due now may fire inside CreateTimer, before the cleaning is in the list.
-        var dueIn = until - timeProvider.GetUtcNow();
-        var timer = timeProvider.CreateTimer(_ => Task.Run(() => EndAsync(valve, until, stopping.Token)), null, dueIn > TimeSpan.Zero ? dueIn : TimeSpan.Zero,
-                                             Timeout.InfiniteTimeSpan);
-        cleanings[valve.Id] = new Cleaning(until, timer);
+    /// <param name="expected"> The cleaning the timer was set for; null - ended from the menu. </param>
+    private void End(Entity valve, Cleaning? expected)
+    {
+        lock (sync)
+        {
+            // Ended from the menu already, or moved: the timer of the new end does it.
+            if (!cleanings.TryGetValue(valve.Id, out var cleaning) || expected != null && cleaning != expected)
+                return;
+
+            Remove(valve);
+            StartCheck(valve, wasCleaned: true);
+        }
     }
 
-    /// <param name="expected"> The end the timer was set for; null - ended from the menu. </param>
-    /// <param name="removed"> Set once the cleaning no longer holds the sensor back, or there was nothing to end. </param>
-    private async Task EndAsync(Entity valve, DateTimeOffset? expected, CancellationToken cancellationToken, TaskCompletionSource? removed = null)
+    /// <summary> Under <see cref="sync"/>. </summary>
+    private void Remove(Entity valve)
+    {
+        if (cleanings.Remove(valve.Id, out var cleaning))
+            cleaning.Timer?.Dispose();
+    }
+
+    /// <summary> Under <see cref="sync"/>. </summary>
+    private void StartCheck(Entity valve, bool wasCleaned)
+    {
+        var check = checks[valve.Id] = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
+        _ = Task.Run(() => CheckAsync(valve, wasCleaned, check), CancellationToken.None);
+    }
+
+    /// <summary> Under <see cref="sync"/>. </summary>
+    private void StopCheck(Entity valve)
+    {
+        // Asynchronously: what waits for the token must not go on under the lock.
+        if (checks.Remove(valve.Id, out var check))
+            _ = check.CancelAsync();
+    }
+
+    private async Task CheckAsync(Entity valve, bool wasCleaned, CancellationTokenSource check)
     {
         try
         {
-            var valveChanges = ChangesOf(valve);
-            try
-            {
-                await valveChanges.WaitAsync(cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            try
-            {
-                lock (sync)
-                {
-                    // Ended from the menu already, or moved: the timer of the new end does it.
-                    if (!cleanings.TryGetValue(valve.Id, out var cleaning) || expected != null && cleaning.Until != expected)
-                        return;
-
-                    cleanings.Remove(valve.Id);
-                    cleaning.Timer.Dispose();
-                }
-
-                removed?.TrySetResult();
-
-                // Stopped in the middle: the saved end stays and is checked again after the start.
-                var result = await InvokeOperations.InvokeAsync(logger, $"End the cleaning of {valve.Id}", () => CheckSensorAsync(valve, cancellationToken));
-                if (result.IsSuccess)
-                {
-                    await InvokeOperations.InvokeAsync(logger, $"Delete the cleaning of {valve.Id}",
-                                                       () => storage.SaveSettingAsync(Key(valve), null, CancellationToken.None));
-                }
-            }
-            finally
-            {
-                valveChanges.Release();
-            }
+            await CloseIfWetAsync(valve, wasCleaned, check.Token);
+        }
+        catch (OperationCanceledException) when (check.IsCancellationRequested)
+        {
+            // A new cleaning, a person, or a stop of the server.
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "The check of the leak sensor of {Valve} failed", valve.Id);
+            events.Publish(new ServerProblem($"{valve.Name}: the leak sensor could not be checked, check it: {e.Message}"));
         }
         finally
         {
-            removed?.TrySetResult();
+            lock (sync)
+            {
+                if (checks.GetValueOrDefault(valve.Id) == check)
+                    checks.Remove(valve.Id);
+            }
         }
     }
 
-    private SemaphoreSlim ChangesOf(Entity valve) => changes.GetOrAdd(valve.Id, _ => new SemaphoreSlim(1, 1));
+    /// <summary>
+    /// Goes on until the sensor is known to be dry or the valve is closing: the controller may be out of reach (just after a power cut
+    /// it starts together with the server), or still be running another pulse.
+    /// </summary>
+    /// <param name="wasCleaned"> False - checked just in case: only a wet sensor is worth a message. </param>
+    private async Task CloseIfWetAsync(Entity valve, bool wasCleaned, CancellationToken cancellationToken)
+    {
+        var isWet = false;
+        var failures = 0;
 
-    private async Task CheckSensorAsync(Entity valve, CancellationToken cancellationToken)
+        for (var attempt = 1;; attempt++)
+        {
+            if (attempt > 1)
+                await Task.Delay(retryDelay, timeProvider, cancellationToken);
+
+            // Once wet, it is closed whatever the flickering contact says later.
+            if (!isWet)
+            {
+                var sensor = await ReadSensorAsync(valve, cancellationToken);
+                if (sensor != SensorCheck.NotRead || attempt == 1)
+                    logger.LogInformation("Leak sensor of {Valve} checked: {Sensor}", valve.Id, sensor);
+
+                if (sensor == SensorCheck.Wet || wasCleaned && (sensor == SensorCheck.Dry || attempt == 1))
+                    events.Publish(new LeakSensorChecked(valve, sensor));
+                if (sensor == SensorCheck.Dry)
+                    return;
+                if (sensor == SensorCheck.NotRead)
+                    continue;
+                isWet = true;
+            }
+
+            var outcome = await valves.RunAsync(valve, ValveCommand.Close, cancellationToken, isRepeat: failures > 0);
+            if (outcome is CommandOutcome.Sent {Result.IsSuccess: true} or CommandOutcome.Busy {IsSame: true})
+                return;
+
+            if (++failures == FailuresToTell)
+                events.Publish(new ValveNotClosed(valve, outcome is CommandOutcome.Sent sent ? sent.Result.Error! : "another pulse is running"));
+        }
+    }
+
+    /// <summary> Dry - only when every read says so: one read of a flickering contact is not enough, and a failed one says nothing. </summary>
+    private async Task<SensorCheck> ReadSensorAsync(Entity valve, CancellationToken cancellationToken)
     {
         var sensor = gateway.LeakSensorOf(valve)!;
-        var end = CleaningEnd.SensorNotRead;
-        for (var i = 0; i < EndReads && end != CleaningEnd.SensorWet; i++)
+        var dryReads = 0;
+        for (var i = 0; i < EndReads; i++)
         {
             if (i > 0)
                 await Task.Delay(TimeSpan.FromSeconds(1), timeProvider, cancellationToken);
@@ -224,44 +258,24 @@ public sealed class CleaningService(
             var read = await gateway.ReadAsync([sensor], cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
-            end = read.GetValueOrDefault(sensor.Id) switch
+            switch (read.GetValueOrDefault(sensor.Id))
             {
-                OnOffValue {State: OnOff.On} => CleaningEnd.SensorWet,
-                OnOffValue => CleaningEnd.SensorDry,
-                _ => end,
-            };
+                case OnOffValue {State: OnOff.On}:
+                    return SensorCheck.Wet;
+                case OnOffValue:
+                    dryReads++;
+                    break;
+            }
         }
 
-        logger.LogInformation("Cleaning of {Valve} is over: {End}", valve.Id, end);
-        events.Publish(new CleaningEnded(valve, end));
-
-        if (end == CleaningEnd.SensorWet)
-            await CloseAsync(valve, cancellationToken);
+        return dryReads == EndReads ? SensorCheck.Dry : SensorCheck.NotRead;
     }
 
-    /// <summary>
-    /// A wet sensor does not fire again, so the valves must close now: a pulse still running (the water opened from the
-    /// bot just before the end) or a command that did not get through is tried again. Closing valves that are closed already
-    /// is harmless - the controller does it on every closure of the sensor. Not closed in the end - the saved end stays and
-    /// is checked again after the start.
-    /// </summary>
-    private async Task CloseAsync(Entity valve, CancellationToken cancellationToken)
+    /// <param name="startedAt"> <see cref="TimeProvider.GetTimestamp"/>. </param>
+    private sealed class Cleaning(long startedAt, TimeSpan duration)
     {
-        for (var attempt = 1;; attempt++)
-        {
-            var outcome = await valves.RunAsync(valve, ValveCommand.Close, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (outcome is CommandOutcome.Sent {Result.IsSuccess: true})
-                return;
-
-            if (attempt == CloseAttempts)
-                throw new InvalidOperationException($"{valve.Id} is not closed after {CloseAttempts} attempts: {outcome}");
-
-            await Task.Delay(CloseRetryDelay, timeProvider, cancellationToken);
-        }
+        public long StartedAt { get; } = startedAt;
+        public TimeSpan Duration { get; } = duration;
+        public ITimer? Timer { get; set; }
     }
-
-    private static string Key(Entity valve) => KeyPrefix + valve.Id;
-
-    private sealed record Cleaning(DateTimeOffset Until, ITimer Timer);
 }
