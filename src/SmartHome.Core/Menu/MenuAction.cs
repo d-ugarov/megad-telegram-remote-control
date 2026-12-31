@@ -3,6 +3,7 @@ using SmartHome.Core.Entities;
 using SmartHome.Core.Notifications;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace SmartHome.Core.Menu;
 
@@ -10,7 +11,7 @@ namespace SmartHome.Core.Menu;
 /// What a menu button does. Serialized into a short string (Telegram callback data, 64 bytes at most) built from ids of
 /// the config: buttons of old messages keep working while the config does not change; anything unknown opens the dashboard.
 /// </summary>
-public abstract record MenuAction
+public abstract partial record MenuAction
 {
     public const int MaxLength = 64;
 
@@ -79,6 +80,16 @@ public abstract record MenuAction
 
     public sealed record SaveMeter(string EntityId, DateTimeOffset Opened, string Digits) : MenuAction;
 
+    /// <summary> The clients of the router. </summary>
+    /// <param name="Connected"> Those in the network now; false - the others. </param>
+    public sealed record Network(bool Connected) : MenuAction;
+
+    /// <param name="Mac"> <see cref="SmartHome.Core.Network.NetworkHost.Mac"/>. </param>
+    public sealed record NetworkHost(string Mac) : MenuAction;
+
+    /// <param name="Policy"> The id of a policy of the router; null - the default one. </param>
+    public sealed record SetNetworkPolicy(string Mac, string? Policy) : MenuAction;
+
     public string Serialize() => this switch
     {
         Dashboard => "home",
@@ -103,6 +114,9 @@ public abstract record MenuAction
         Meter x => Join(x.Year ? "my" : "mt", x.EntityId),
         MeterInput x => Join("mk", x.EntityId, Number(x.Opened.ToUnixTimeSeconds()), x.Digits),
         SaveMeter x => Join("ms", x.EntityId, Number(x.Opened.ToUnixTimeSeconds()), x.Digits),
+        Network x => Join("w", Flag(x.Connected)),
+        NetworkHost x => Join("wh", x.Mac),
+        SetNetworkPolicy x => Join("wp", x.Mac, x.Policy ?? ""),
         _ => throw new NotSupportedException(GetType().Name),
     };
 
@@ -142,6 +156,10 @@ public abstract record MenuAction
             ["my", var meter] => new Meter(meter, Year: true),
             ["mk", var meter, var opened, var digits] when Time(opened) is { } time && MeterReadingInput.IsValid(digits) => new MeterInput(meter, time, digits),
             ["ms", var meter, var opened, var digits] when Time(opened) is { } time && MeterReadingInput.IsValid(digits) => new SaveMeter(meter, time, digits),
+            ["w", "0" or "1"] => new Network(parts[1] == "1"),
+            ["wh", var mac] when MacFormat().IsMatch(mac) => new NetworkHost(mac),
+            ["wp", var mac, ""] when MacFormat().IsMatch(mac) => new SetNetworkPolicy(mac, null),
+            ["wp", var mac, var policy] when MacFormat().IsMatch(mac) && PolicyFormat().IsMatch(policy) => new SetNetworkPolicy(mac, policy),
             _ => new Dashboard(),
         };
     }
@@ -166,6 +184,13 @@ public abstract record MenuAction
     private static string Flag(bool value) => value ? "1" : "0";
 
     private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
+
+    // Both become a part of a command of the router.
+    [GeneratedRegex(@"^[0-9A-F]{12}\z")]
+    private static partial Regex MacFormat();
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,32}\z")]
+    private static partial Regex PolicyFormat();
 }
 
 public enum VacationChange

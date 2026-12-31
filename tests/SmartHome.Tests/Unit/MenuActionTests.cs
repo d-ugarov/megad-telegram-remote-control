@@ -36,6 +36,10 @@ public class MenuActionTests
         new MenuAction.MeterInput("meter.bathroom_cold_water", new DateTimeOffset(2026, 10, 11, 12, 30, 0, TimeSpan.Zero), ""),
         new MenuAction.MeterInput("meter.bathroom_cold_water", new DateTimeOffset(2026, 10, 11, 12, 30, 0, TimeSpan.Zero), "0.5"),
         new MenuAction.SaveMeter("meter.electricity_day", new DateTimeOffset(2026, 10, 11, 12, 30, 0, TimeSpan.Zero), "123456789.123"),
+        new MenuAction.Network(Connected: false),
+        new MenuAction.NetworkHost("02000000000A"),
+        new MenuAction.SetNetworkPolicy("02000000000A", "Policy0"),
+        new MenuAction.SetNetworkPolicy("02000000000A", null),
     ];
 
     [TestCaseSource(nameof(actions))]
@@ -76,6 +80,9 @@ public class MenuActionTests
     [TestCase("ms:meter.bathroom_cold_water:1791676800:007", TestName = "Leading zeros")]
     [TestCase("ms:meter.bathroom_cold_water:-5:1", TestName = "Negative keypad time")]
     [TestCase("ms:meter.bathroom_cold_water:1", TestName = "Save without the keypad time")]
+    [TestCase("wh:02:00:00:00:00:0a", TestName = "MAC with separators")]
+    [TestCase("wp:02000000000A:Policy0 deny", TestName = "Extra words in a command of the router")]
+    [TestCase("wp:02000000000A:Policy0\nreboot", TestName = "Extra line in a command of the router")]
     public void Unknown_IsDashboard(string? data)
     {
         Assert.That(MenuAction.Parse(data), Is.EqualTo(new MenuAction.Dashboard()));

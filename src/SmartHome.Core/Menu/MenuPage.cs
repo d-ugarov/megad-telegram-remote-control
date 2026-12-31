@@ -41,6 +41,8 @@ public static class MenuTexts
     public const string NotificationsButton = "🔔 Notifications";
     public const string Meters = "📊 Meters";
     public const string MetersButton = "📊 Meters";
+    public const string Network = "🌐 Network";
+    public const string NetworkButton = "🌐 Network";
     public const string Water = "💧";
     public const string Electricity = "⚡";
 }

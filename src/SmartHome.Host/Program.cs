@@ -4,6 +4,7 @@ using SmartHome.Clients.Telegram;
 using SmartHome.Core;
 using SmartHome.Core.Home;
 using SmartHome.Host;
+using SmartHome.Integrations.Keenetic;
 using SmartHome.Integrations.MegaD;
 using SmartHome.Persistence;
 
@@ -58,6 +59,7 @@ static WebApplication Build(string[] args, bool log)
            .AddSmartHomeCore()
            .AddPersistence()
            .AddMegaD()
+           .AddKeenetic()
            .AddTelegramBot();
 
     return builder.Build();

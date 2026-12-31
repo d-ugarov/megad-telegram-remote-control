@@ -10,6 +10,7 @@ using SmartHome.Core.Home;
 using SmartHome.Core.Meters;
 using SmartHome.Core.Notifications;
 using SmartHome.Core.Valves;
+using SmartHome.Integrations.Keenetic;
 using SmartHome.Integrations.MegaD;
 using SmartHome.Persistence;
 
@@ -94,6 +95,7 @@ public static class ConfigCheck
         [
             ("automations", automation.Enabled), ("schedules", automation.Enabled && automation.SchedulesEnabled), ("cleaning", Get<CleaningSettings>().Enabled),
             ("meters", Get<MeterSettings>().Enabled), ("notification categories", notifications.CategoriesEnabled), ("health notifications", notifications.HealthEnabled),
+            ("network", Get<KeeneticOptions>().Enabled),
         ];
         return $"On: {string.Join(", ", features.Where(x => x.IsOn).Select(x => x.Name).DefaultIfEmpty("nothing"))}; off: {string.Join(", ", features.Where(x => !x.IsOn).Select(x => x.Name).DefaultIfEmpty("nothing"))}";
 

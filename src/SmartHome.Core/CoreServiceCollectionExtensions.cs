@@ -10,6 +10,7 @@ using SmartHome.Core.Health;
 using SmartHome.Core.Home;
 using SmartHome.Core.Menu;
 using SmartHome.Core.Meters;
+using SmartHome.Core.Network;
 using SmartHome.Core.Notifications;
 using SmartHome.Core.Rules;
 using SmartHome.Core.State;
@@ -21,8 +22,8 @@ namespace SmartHome.Core;
 public static class CoreServiceCollectionExtensions
 {
     /// <summary>
-    /// The core of the house. An integration has to provide <see cref="IDeviceGateway"/>, a client -
-    /// <see cref="INotificationChannel"/>, the database - <see cref="IHomeStorage"/>.
+    /// The core of the house. Integrations have to provide <see cref="IDeviceGateway"/> and <see cref="INetworkGateway"/>,
+    /// a client - <see cref="INotificationChannel"/>, the database - <see cref="IHomeStorage"/>.
     /// </summary>
     public static IServiceCollection AddSmartHomeCore(this IServiceCollection services)
     {
@@ -53,6 +54,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<MeterPersistence>();
         services.AddSingleton<MeterService>();
         services.AddSingleton<MeterMenu>();
+        services.AddSingleton<NetworkMenu>();
         services.AddSingleton<MenuService>();
 
         // First: the saved state is back before anything reads or changes it.

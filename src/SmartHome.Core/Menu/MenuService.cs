@@ -14,7 +14,7 @@ namespace SmartHome.Core.Menu;
 /// devices right now, then the dynamic list; a press on a switch switches it and draws the page again.
 /// New: a button of a switch sets the state opposite to the one it showed, whatever the switch is now; a valve button opens or
 /// closes the valve after a confirmation; the pages of automations and schedules and the cleaning of bathrooms, the pages of the
-/// meters and of notifications, when they are on.
+/// meters, of the clients of the router and of notifications, when they are on.
 /// </summary>
 public sealed class MenuService(
     HomeModel home,
@@ -27,6 +27,7 @@ public sealed class MenuService(
     CleaningService cleanings,
     NotificationMenu notifications,
     MeterMenu meters,
+    NetworkMenu network,
     LeakWatch leaks,
     TimeProvider timeProvider,
     ILogger<MenuService> logger)
@@ -111,6 +112,15 @@ public sealed class MenuService(
             case MenuAction.SaveMeter x when meters.IsAvailable && meters.FindMeter(x.EntityId) is { } meter:
                 return await meters.SaveAsync(meter, x.Opened, x.Digits, cancellationToken);
 
+            case MenuAction.Network x when network.IsAvailable:
+                return await network.RenderAsync(x.Connected, cancellationToken);
+
+            case MenuAction.NetworkHost x when network.IsAvailable:
+                return await network.RenderHostAsync(x.Mac, cancellationToken);
+
+            case MenuAction.SetNetworkPolicy x when network.IsAvailable:
+                return await network.SetPolicyAsync(x.Mac, x.Policy, cancellationToken);
+
             default:
                 return Dashboard();
         }
@@ -125,6 +135,8 @@ public sealed class MenuService(
             buttons.Add(new MenuButton(MenuTexts.SchedulesButton, new MenuAction.Schedules()));
         if (meters.IsAvailable)
             buttons.Add(new MenuButton(MenuTexts.MetersButton, new MenuAction.Meters(MeterPeriod.ThisMonth)));
+        if (network.IsAvailable)
+            buttons.Add(new MenuButton(MenuTexts.NetworkButton, new MenuAction.Network(Connected: true)));
         if (notifications.IsAvailable)
             buttons.Add(new MenuButton(MenuTexts.NotificationsButton, new MenuAction.Notifications()));
 
