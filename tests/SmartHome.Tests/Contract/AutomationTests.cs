@@ -452,7 +452,7 @@ public class AutomationTests
     private Task NoPendingAsync(string key) => WaitUntilAsync(() => Engine.Pending.All(x => x.Key != key), $"{key} cancelled");
 
     private Task CommandAsync(MegaDCommand command, int count = 1) =>
-        WaitUntilAsync(() => Commands.Count(x => x == command) >= count, $"{count} × {command}");
+        WaitUntilAsync(() => Commands.Count(x => x == command) >= count, $"{count} × {command}", untilDue: true);
 
     /// <summary> Lets the background loops catch up before checking that nothing happened. </summary>
     private static Task QuietAsync() => Task.Delay(300);
@@ -464,14 +464,26 @@ public class AutomationTests
         return call.Body["text"]!.GetValue<string>();
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    /// <param name="untilDue">
+    /// For what the engine does by the clock: the clock may have moved after the engine looked at it and before it fell asleep. It
+    /// looks again in a minute, and here a minute has to be made.
+    /// </param>
+    private async Task WaitUntilAsync(Func<bool> condition, string what, bool untilDue = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var minute = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (!condition())
         {
+            if (untilDue && minute.IsCancellationRequested)
+            {
+                untilDue = false;
+                Advance(TimeSpan.FromMinutes(1));
+            }
             if (timeout.IsCancellationRequested)
                 Assert.Fail($"Timed out waiting: {what}");
             await Task.Delay(20, CancellationToken.None);
+            // FakeTimeProvider loses a timer that falls due while another thread sets one of its own: the next move fires it.
+            Advance(TimeSpan.Zero);
         }
     }
 }

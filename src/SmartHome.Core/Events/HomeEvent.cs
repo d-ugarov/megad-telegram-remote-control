@@ -70,12 +70,6 @@ public sealed record LeakFound(Entity Valve, Entity Sensor) : HomeEvent;
 /// <param name="Previous"> Null - the first reading of the meter. </param>
 public sealed record MeterReadingEntered(Entity Meter, decimal Reading, decimal? Previous) : HomeEvent;
 
-/// <summary>
-/// The counter of a meter went back without a restart of its device the server knows of: counted as a restart, the pulses
-/// between the last count seen and the restart are lost.
-/// </summary>
-public sealed record MeterCounterReset(Entity Meter, int From, int To) : HomeEvent;
-
 /// <summary> A device has not answered for <see cref="DeviceAvailability.UnavailableAfter"/>. </summary>
 public sealed record DeviceUnavailable(DeviceInfo Device, string Error) : HomeEvent;
 

@@ -50,14 +50,15 @@ public class NetworkTests
     }
 
     [Test]
-    public async Task NotChanged_TheReasonAndWhatTheRouterHas()
+    public async Task NotChanged_TheReason_TheRouterIsNotAskedAgain()
     {
         var tv = await owner.PressAsync(await OpenAsync(), "TV — VPN");
         router.SetError = "the router refused";
+        router.ReadError = "asked again";
 
         var page = await owner.PressAsync(tv, "Second VPN");
 
-        Assert.That(page.Text, Is.EqualTo("TV\n\n⚠️ the router refused\n\nIn the network, 192.168.0.40\n\nPolicy: VPN"));
+        Assert.That(page.Text, Is.EqualTo("🌐 Network\n\n⚠️ the router refused"));
     }
 
     [TestCase("Tablet — no internet", "The internet is forbidden")]

@@ -25,7 +25,7 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
 
     public async Task<MenuPage> RenderAllAsync(MeterPeriod period, CancellationToken cancellationToken)
     {
-        await meters.RefreshAsync(home.Meters, cancellationToken);
+        var read = await meters.RefreshAsync(home.Meters, cancellationToken);
 
         var today = clock.Today;
         var month = FirstOfMonth(today);
@@ -43,6 +43,8 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         };
         if (problem != null)
             paragraphs.Add(problem);
+        if (home.Meters.Any(x => x.Meter!.CountsPulses && !read.Contains(x.Id)))
+            paragraphs.Add("⚠️ The controller does not answer: the water is as of the last reading.");
 
         var tables = period == MeterPeriod.Year
             ? [YearTotals(histories, month)]

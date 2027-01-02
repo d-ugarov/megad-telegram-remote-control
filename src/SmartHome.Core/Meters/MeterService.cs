@@ -50,7 +50,7 @@ public sealed class MeterService(
 {
     /// <summary>
     /// The most water a round of the counter may add, in the unit of the meter: 50 L (the owner, 2026-10-12). A bigger "round"
-    /// is taken for a restart of the device the server did not see, and the owner is told to check the dial.
+    /// is taken for a restart of the device.
     /// </summary>
     public const decimal MaxWrap = 0.05m;
 
@@ -84,16 +84,6 @@ public sealed class MeterService(
         }
 
         logger.LogInformation("Readings of {Count} meters restored", saved.Count);
-    }
-
-    /// <summary> The device of these meters restarted: their counters start from zero. </summary>
-    public void CountersRestarted(IEnumerable<Entity> restarted)
-    {
-        lock (sync)
-        {
-            foreach (var meter in restarted.Where(x => x.Meter?.CountsPulses == true))
-                Get(meter.Id).CounterRestarted = true;
-        }
     }
 
     public Task HandleAsync(HomeEvent homeEvent, CancellationToken cancellationToken)
@@ -193,7 +183,6 @@ public sealed class MeterService(
             if (current.Counter is not { } last)
             {
                 // The first count seen: the pulses are counted from it.
-                current.CounterRestarted = false;
                 current.Counter = count;
                 current.UpdatedAt = clock.Now;
                 _ = Save(meter, current, []);
@@ -201,8 +190,7 @@ public sealed class MeterService(
             }
 
             var stepWeight = meter.Meter!.PulseWeight!.Value / counter.CountsPerPulse;
-            var (steps, step) = PulseCounting.Next(last, count, counter, current.CounterRestarted, (int)(MaxWrap / stepWeight));
-            current.CounterRestarted = false;
+            var (steps, step) = PulseCounting.Next(last, count, counter, (int)(MaxWrap / stepWeight));
             if (step == CounterStep.Stale || (step == CounterStep.Forward && steps == 0))
                 return;
 
@@ -214,9 +202,7 @@ public sealed class MeterService(
             _ = Save(meter, current, current.Reading is { } value ? [new StoredMeterDay(meter.Id, clock.DateOf(current.UpdatedAt.Value), value, Entered: false)] : []);
 
             if (step != CounterStep.Forward)
-                logger.LogWarning("Meter {Meter}: the counter went from {Last} to {Count}: {Step}, {Steps} steps counted", meter.Id, last, count, step, steps);
-            if (step == CounterStep.Reset)
-                events.Publish(new MeterCounterReset(meter, last, count));
+                logger.LogInformation("Meter {Meter}: the counter went from {Last} to {Count}: {Step}, {Steps} steps counted", meter.Id, last, count, step, steps);
         }
     }
 
@@ -243,8 +229,5 @@ public sealed class MeterService(
         public int? Counter { get; set; }
         public DateTimeOffset? UpdatedAt { get; set; }
         public DateOnly? EnteredOn { get; set; }
-
-        /// <summary> Not saved: a restart seen before the server went down is guessed from the counts. </summary>
-        public bool CounterRestarted { get; set; }
     }
 }

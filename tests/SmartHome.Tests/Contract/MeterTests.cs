@@ -108,7 +108,7 @@ public class MeterTests
     }
 
     [Test]
-    public async Task ControllerRestarted_CounterFromZero_CountedFromIt_NoWarning()
+    public async Task ControllerRestarted_CounterFromZero_CountedFromIt_ReportedTwice_CountedOnce()
     {
         await EnterAsync(ColdName, "✏️ By the dial", "100");
 
@@ -117,22 +117,22 @@ public class MeterTests
         await NotificationAsync("🔄 MegaD-2 restarted");
         await PulseAsync(2);
         await ReadingAsync(Cold, 100.010m);
-        await NotificationAsync($"MegaD-2: {ColdName}: press, cnt 2");
 
-        Assert.That(Notifications(), Has.None.Contains("went back"));
+        await client.GetAsync("/megad/2?st=1");
+        await PulseAsync(4);
+        await ReadingAsync(Cold, 100.020m);
     }
 
     [Test]
-    public async Task CounterWentBack_WithoutARestart_CountedAsOne_OwnerWarned()
+    public async Task PowerCut_TheControllerStartedBeforeTheServer_CountedFromZero_OwnerNotAskedToCheck()
     {
         await EnterAsync(ColdName, "✏️ By the dial", "100");
 
         await PulseAsync(40);
         await ReadingAsync(Cold, 100.200m);
-        var warning = await NotificationAsync($"⚠️ {ColdName}");
+        await NotificationAsync($"MegaD-2: {ColdName}: press, cnt 40");
 
-        Assert.That(warning.Body["text"]!.GetValue<string>(),
-                    Does.StartWith($"⚠️ {ColdName}: the counter of the input went back from 1200 to 40 without a restart of the controller the server saw"));
+        Assert.That(Notifications(), Has.None.Contains("⚠️"));
     }
 
     [Test]
@@ -247,6 +247,22 @@ public class MeterTests
         {
             Assert.That(page.Text, Is.EqualTo($"✏️ {ColdName}\n\nThis keypad is out of date. Open it again."));
             Assert.That(Meters.ReadingOf(Cold).Value, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task Overview_ControllerDoesNotAnswer_SaidOnThePage()
+    {
+        await EnterAsync(ColdName, "✏️ By the dial", "100");
+        var before = await MetersPageAsync();
+
+        MegaD2.IsOffline = true;
+        var page = await MetersPageAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(before.Text, Does.Not.Contain("⚠️"));
+            Assert.That(page.Text, Does.Contain("⚠️ The controller does not answer: the water is as of the last reading.").And.Contain("100.000"));
         });
     }
 

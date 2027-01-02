@@ -105,13 +105,15 @@ internal sealed class MegaDEventProcessor(
 
         switch (entity.Type)
         {
+            // Told about by the cleaning itself.
+            case EntityType.Sensor when HoldsBackLeak(binding, port):
+                return true;
+
             case EntityType.Button:
             case EntityType.Sensor:
                 var press = $"{entity.Name}: {Press(port.Press)}{(port.Counter is { } cnt ? $", cnt {cnt}" : "")}";
                 events.Publish(new DeviceEventReceived(binding.Controller.Name, press, Kind(binding), entity));
-                return entity.Type == EntityType.Button
-                    ? await rules.HandleAsync(entity, port.Press, cancellationToken)
-                    : HoldsBackLeak(binding, port);
+                return entity.Type == EntityType.Button && await rules.HandleAsync(entity, port.Press, cancellationToken);
 
             case EntityType.Switch:
                 if (port.Output is { } output)

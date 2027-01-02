@@ -89,6 +89,23 @@ public class ConfigCheckTests
         });
     }
 
+    [Test]
+    public async Task DatabaseDirectoryCannotBeCreated_Failed()
+    {
+        // On the server it is /var, closed for the user of the service; here - a file in the way.
+        await File.WriteAllTextAsync(Path.Combine(directory, "closed"), "");
+        var settings = Settings();
+        settings["Storage__DatabasePath"] = "closed/data/home.db";
+
+        var (exitCode, output) = await RunAsync(settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(output, Does.Contain("ERROR database:"));
+            Assert.That(exitCode, Is.EqualTo(1));
+        });
+    }
+
     private static Dictionary<string, string> Settings() => new()
                                                             {
                                                                 ["MegaD__Controllers__1__Password"] = House.TestPassword,

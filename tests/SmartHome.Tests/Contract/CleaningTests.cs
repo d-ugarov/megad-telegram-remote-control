@@ -203,6 +203,7 @@ public class CleaningTests
         Assert.Multiple(() =>
         {
             Assert.That(Alerts(), Has.Count.EqualTo(2), "one alert and one count, not four alerts");
+            Assert.That(factory.Network.Telegram.Calls.Where(x => IsNotification(x, "MegaD-1: Leak sensor")), Is.Empty, "nor the same as an event of the controller");
             Assert.That(first.Body["text"]!.GetValue<string>(), Is.EqualTo("🚨 Leak sensor fired during the cleaning — Bathroom water not closed"));
             Assert.That(count.Body["text"]!.GetValue<string>(), Is.EqualTo("🚨 Leak sensor fired 3 more times during the cleaning — Bathroom water not closed"));
             Assert.That(BotPage.From(count.Body, messageId: 78).Buttons.Select(x => x.Text), Is.EqualTo(new[] {"Close valves"}));

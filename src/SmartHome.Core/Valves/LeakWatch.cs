@@ -30,7 +30,11 @@ public sealed class LeakWatch(HomeModel home, IDeviceGateway gateway, CleaningSe
         switch (homeEvent)
         {
             case DeviceEventReceived {Kind: DeviceEventKind.LeakProtection, Entity: {Type: EntityType.Sensor} sensor}:
-                reportedAt[sensor.Id] = wetAt[sensor.Id] = timeProvider.GetTimestamp();
+                Reported(sensor);
+                break;
+
+            case LeakHeldBack x:
+                Reported(x.Sensor);
                 break;
 
             case EntityStateChanged {Current.Value: OnOffValue {State: OnOff.On}} change when home.FindEntity(change.EntityId) is {Type: EntityType.Sensor} sensor:
@@ -45,6 +49,8 @@ public sealed class LeakWatch(HomeModel home, IDeviceGateway gateway, CleaningSe
 
         return Task.CompletedTask;
     }
+
+    private void Reported(Entity sensor) => reportedAt[sensor.Id] = wetAt[sensor.Id] = timeProvider.GetTimestamp();
 
     private Entity? ValveClosedBy(Entity sensor) => home.Entities.FirstOrDefault(x => x.Type == EntityType.Valve && gateway.LeakSensorOf(x) == sensor);
 

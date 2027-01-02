@@ -16,18 +16,13 @@ public static partial class MeterReadingInput
     /// <summary> A key that does not fit (an eleventh digit, a second point) leaves the digits as they are. </summary>
     public static string Add(string digits, char key)
     {
-        if (key == '.')
-            return digits.Contains('.') ? digits : (digits.Length == 0 ? "0" : digits) + ".";
-
-        if (!char.IsAsciiDigit(key))
-            return digits;
-
-        if (digits == "0")
-            return key.ToString();
-
-        var point = digits.IndexOf('.');
-        var fits = point < 0 ? digits.Length < MaxWhole : digits.Length - point - 1 < MaxFraction;
-        return fits ? digits + key : digits;
+        var next = (digits, key) switch
+        {
+            ("", '.') => "0.",
+            ("0", not '.') => key.ToString(),
+            _ => digits + key,
+        };
+        return IsValid(next) ? next : digits;
     }
 
     public static string Erase(string digits) => digits.Length == 0 ? digits : digits[..^1];

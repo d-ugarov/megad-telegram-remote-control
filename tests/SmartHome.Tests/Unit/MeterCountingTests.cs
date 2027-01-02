@@ -10,28 +10,24 @@ public class MeterCountingTests
 {
     private static readonly PulseCounter megaD = new(65536, 2);
 
-    [TestCase(43563, 43564, false, 1, CounterStep.Forward, TestName = "Next edge")]
-    [TestCase(43563, 43563, false, 0, CounterStep.Forward, TestName = "Same count (the hold of a pulse)")]
-    [TestCase(43563, 43600, false, 37, CounterStep.Forward, TestName = "Requests lost: the increase counts")]
-    [TestCase(43564, 43563, false, 0, CounterStep.Stale, TestName = "A read older than the last one")]
-    [TestCase(43564, 43548, false, 0, CounterStep.Stale, TestName = "At the edge of the stale window")]
-    [TestCase(10, 6, false, 6, CounterStep.Reset, TestName = "A restart nobody saw, the counter was small")]
-    [TestCase(16, 0, false, 0, CounterStep.Reset, TestName = "A restart nobody saw, nothing used since")]
-    [TestCase(43564, 43547, false, 43547, CounterStep.Reset, TestName = "Back past the window without a restart")]
-    [TestCase(65534, 1, false, 3, CounterStep.Wrapped, TestName = "Round from the top")]
-    [TestCase(65530, 3, false, 9, CounterStep.Wrapped, TestName = "Round within 50 L")]
-    [TestCase(65530, 4, false, 10, CounterStep.Wrapped, TestName = "Round of exactly 50 L")]
-    [TestCase(65530, 5, false, 5, CounterStep.Reset, TestName = "Round of more than 50 L: a restart nobody saw")]
-    [TestCase(61440, 4095, false, 4095, CounterStep.Reset, TestName = "A restart near the top is not a round of 40 m³")]
-    [TestCase(65534, 1, true, 1, CounterStep.Restarted, TestName = "A known restart is not a round")]
-    [TestCase(27377, 2, true, 2, CounterStep.Restarted, TestName = "Restart: counted from zero")]
-    [TestCase(12, 0, true, 0, CounterStep.Restarted, TestName = "Restart of a small counter")]
-    [TestCase(10, 14, true, 14, CounterStep.Restarted, TestName = "Restart, the new count is past the old one")]
-    [TestCase(5, 5, true, 0, CounterStep.Forward, TestName = "A restart reported twice adds nothing")]
-    public void Next(int last, int count, bool restarted, int steps, CounterStep step)
+    [TestCase(43563, 43564, 1, CounterStep.Forward, TestName = "Next edge")]
+    [TestCase(43563, 43563, 0, CounterStep.Forward, TestName = "Same count (the hold of a pulse)")]
+    [TestCase(43563, 43600, 37, CounterStep.Forward, TestName = "Requests lost: the increase counts")]
+    [TestCase(43564, 43563, 0, CounterStep.Stale, TestName = "A read older than the last one")]
+    [TestCase(43564, 43548, 0, CounterStep.Stale, TestName = "At the edge of the stale window")]
+    [TestCase(10, 6, 6, CounterStep.Restarted, TestName = "Restart of a small counter")]
+    [TestCase(16, 0, 0, CounterStep.Restarted, TestName = "Restart, nothing used since")]
+    [TestCase(43564, 43547, 43547, CounterStep.Restarted, TestName = "Back past the window")]
+    [TestCase(65534, 1, 3, CounterStep.Wrapped, TestName = "Round from the top")]
+    [TestCase(65530, 3, 9, CounterStep.Wrapped, TestName = "Round within 50 L")]
+    [TestCase(65530, 4, 10, CounterStep.Wrapped, TestName = "Round of exactly 50 L")]
+    [TestCase(65530, 5, 5, CounterStep.Restarted, TestName = "Round of more than 50 L: a restart")]
+    [TestCase(61440, 4095, 4095, CounterStep.Restarted, TestName = "A restart near the top is not a round of 40 m³")]
+    [TestCase(27377, 2, 2, CounterStep.Restarted, TestName = "Restart: counted from zero")]
+    public void Next(int last, int count, int steps, CounterStep step)
     {
         // 10 L a pulse, 2 steps a pulse: 50 L is 10 steps.
-        Assert.That(PulseCounting.Next(last, count, megaD, restarted, maxWrapSteps: 10), Is.EqualTo((steps, step)));
+        Assert.That(PulseCounting.Next(last, count, megaD, maxWrapSteps: 10), Is.EqualTo((steps, step)));
     }
 
     private static readonly DateOnly today = new(2026, 11, 2);

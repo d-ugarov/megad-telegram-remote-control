@@ -302,9 +302,11 @@ public class WaterFailureTests : FailureTestBase
     }
 
     [Test]
-    public async Task OpenOverAFlickeringSensor_DryAtTheMoment_Warned()
+    public async Task OpenOverAFlickeringSensor_DryAtTheMoment_Warned([Values] bool cleaned)
     {
         Start(start);
+        if (cleaned)
+            await CleanAsync(CleaningChange.HalfHour);
         await client.GetAsync(Leak);
         MegaD1.Set(6, false);
         await Task.Delay(200);

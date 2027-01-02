@@ -3,17 +3,18 @@ namespace SmartHome.Persistence;
 /// <summary> For the check before a deployment: can this user write where the server writes. </summary>
 public static class DirectoryProbe
 {
-    /// <summary> Throws when the directory is there but cannot be written to. </summary>
+    /// <summary> Throws when the directory cannot be written to, or is not there and cannot be created. </summary>
     public static string Describe(string directory)
     {
-        if (!Directory.Exists(directory))
-            return $"{directory} does not exist yet - the server creates it if it has the rights";
+        var existing = directory;
+        while (!Path.Exists(existing))
+            existing = Path.GetDirectoryName(existing) ?? throw new DirectoryNotFoundException($"{directory} does not exist");
 
-        using (File.Create(Path.Combine(directory, $".check-{Guid.NewGuid():N}"), bufferSize: 1, FileOptions.DeleteOnClose))
+        using (File.Create(Path.Combine(existing, $".check-{Guid.NewGuid():N}"), bufferSize: 1, FileOptions.DeleteOnClose))
         {
         }
 
-        return $"{directory}, writable";
+        return existing == directory ? $"{directory}, writable" : $"{directory}, will be created";
     }
 }
 

@@ -18,7 +18,7 @@ public static class InvokeOperations
         catch (Exception e)
         {
             Log(logger, operation, e);
-            return OperationResult.Failed(e);
+            return OperationResult.Failed(e.Message);
         }
     }
 
@@ -31,7 +31,7 @@ public static class InvokeOperations
         catch (Exception e)
         {
             Log(logger, operation, e);
-            return OperationResult<T>.Failed(e);
+            return OperationResult<T>.Failed(e.Message);
         }
     }
 

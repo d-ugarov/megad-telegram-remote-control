@@ -103,8 +103,6 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
                                           + (x.Crashes > 1 ? $", {x.Crashes} times since the last message" : ""),
         ServerStarted x => $"🟢 Server started, version {x.Version}{(x.Downtime is { } downtime ? $", was down {Texts.Duration(downtime)}" : "")}",
         MeterReadingEntered x => $"✏️ {x.Meter.Name}: {Reading(x.Meter, x.Reading)} entered{(x.Previous is { } previous ? $", was {Reading(x.Meter, previous)}" : "")}",
-        MeterCounterReset x => $"⚠️ {x.Meter.Name}: the counter of the input went back from {x.From} to {x.To} without a restart of the controller the server saw — counted as one, "
-                               + "the pulses before it may be lost; check the reading by the dial",
         _ => null,
     };
 

@@ -21,7 +21,7 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
     {
         var read = await network.ReadAsync(cancellationToken);
         if (read.Data is not { } data)
-            return Failed(read.Error);
+            return Failed($"The router has not been read: {read.Error}");
 
         var hosts = data.Hosts.Where(x => x.IsConnected == connected).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var others = data.Hosts.Count - hosts.Count;
@@ -40,7 +40,7 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
     {
         var read = await network.ReadAsync(cancellationToken);
         if (read.Data is not { } data)
-            return Failed(read.Error, result);
+            return Failed($"The router has not been read: {read.Error}", result);
 
         if (data.Hosts.FirstOrDefault(x => x.Mac == mac) is not { } host)
             return new MenuPage(MenuTexts.Network, ["The router does not know this client any more."], [], Footer());
@@ -68,13 +68,16 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
             : new MenuButton(name, new MenuAction.SetNetworkPolicy(mac, policy));
     }
 
-    /// <summary> The page shows what the router says after the change, not what was asked for. </summary>
+    /// <summary>
+    /// The page shows what the router says after the change, not what was asked for. After a failure it is not asked again: the bot
+    /// would wait for a dead router twice.
+    /// </summary>
     public async Task<MenuPage> SetPolicyAsync(string mac, string? policy, CancellationToken cancellationToken)
     {
         var set = await network.SetPolicyAsync(mac, policy, cancellationToken);
         logger.LogInformation("Menu: network policy {Policy} for {Mac}: {Result}", policy ?? DefaultPolicy, mac, set.Report());
 
-        return await RenderHostAsync(mac, cancellationToken, set.IsSuccess ? "✅ Changed" : $"⚠️ {set.Error}");
+        return set.IsSuccess ? await RenderHostAsync(mac, cancellationToken, "✅ Changed") : Failed(set.Error!);
     }
 
     private static string ButtonText(NetworkHost host, NetworkSnapshot data) => PolicyName(host, data) is { } policy ? $"{host.Name} — {policy}" : host.Name;
@@ -98,12 +101,8 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
 
     private static bool IsThisMachine(NetworkHost host) => NetworkInterface.GetAllNetworkInterfaces().Any(x => x.GetPhysicalAddress().ToString() == host.Mac);
 
-    private static MenuPage Failed(string? error, string? result = null)
-    {
-        List<string> text = result == null ? [] : [result];
-        text.Add($"⚠️ The router has not been read: {error}");
-        return new MenuPage(MenuTexts.Network, text, [], Footer());
-    }
+    private static MenuPage Failed(string problem, string? result = null) =>
+        new(MenuTexts.Network, result == null ? [$"⚠️ {problem}"] : [result, $"⚠️ {problem}"], [], Footer());
 
     private static IReadOnlyList<MenuButton> Footer() =>
         [new MenuButton(MenuTexts.BackButton, new MenuAction.Network(Connected: true)), new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())];

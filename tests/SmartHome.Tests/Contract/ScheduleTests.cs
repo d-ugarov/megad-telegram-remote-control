@@ -61,7 +61,7 @@ public class ScheduleTests
             early.AddRange(Commands.Skip(count));
 
             Advance(TimeSpan.FromMinutes(1));
-            await WaitUntilAsync(() => Commands.Count > count, $"{command} at {at:u}");
+            await WaitUntilAsync(() => Commands.Count > count, $"{command} at {at:u}", untilDue: true);
         }
 
         Assert.Multiple(() =>
@@ -506,7 +506,7 @@ public class ScheduleTests
         while (Engine.Pending.FirstOrDefault(x => x.Work is DelayedWork.Run) is { } next && next.Due <= end)
         {
             Advance(next.Due - time.GetUtcNow());
-            await WaitUntilAsync(() => Engine.Pending.Any(x => x.Key == next.Key && x.Due > next.Due), $"{next.Key} done");
+            await WaitUntilAsync(() => Engine.Pending.Any(x => x.Key == next.Key && x.Due > next.Due), $"{next.Key} done", untilDue: true);
         }
 
         if (end > time.GetUtcNow())
@@ -520,7 +520,7 @@ public class ScheduleTests
         await client.GetAsync($"/megad/{device}?pt={port}&mdid=1&v={(on ? 1 : 0)}");
     }
 
-    private Task CommandAsync(MegaDCommand command) => WaitUntilAsync(() => Commands.Contains(command), $"{command}");
+    private Task CommandAsync(MegaDCommand command) => WaitUntilAsync(() => Commands.Contains(command), $"{command}", untilDue: true);
 
     private static Task QuietAsync() => Task.Delay(300);
 
@@ -531,14 +531,26 @@ public class ScheduleTests
         return call.Body["text"]!.GetValue<string>();
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    /// <param name="untilDue">
+    /// For what the engine does by the clock: the clock may have moved after the engine looked at it and before it fell asleep. It
+    /// looks again in a minute, and here a minute has to be made.
+    /// </param>
+    private async Task WaitUntilAsync(Func<bool> condition, string what, bool untilDue = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var minute = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (!condition())
         {
+            if (untilDue && minute.IsCancellationRequested)
+            {
+                untilDue = false;
+                Advance(TimeSpan.FromMinutes(1));
+            }
             if (timeout.IsCancellationRequested)
                 Assert.Fail($"Timed out waiting: {what}");
             await Task.Delay(20, CancellationToken.None);
+            // FakeTimeProvider loses a timer that falls due while another thread sets one of its own: the next move fires it.
+            Advance(TimeSpan.Zero);
         }
     }
 }

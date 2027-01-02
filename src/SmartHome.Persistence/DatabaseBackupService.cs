@@ -25,7 +25,7 @@ internal sealed class DatabaseBackupService(DatabaseCopies copies, DatabaseGate 
             {
                 await BackupIfDueAsync(stoppingToken);
             }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogError(e, "Backup of the database failed");
                 Report(e);
