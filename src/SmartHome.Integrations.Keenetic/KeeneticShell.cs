@@ -1,6 +1,7 @@
 using Renci.SshNet;
 using System.Text;
 using System.Text.RegularExpressions;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Integrations.Keenetic;
 
@@ -49,7 +50,7 @@ internal sealed partial class KeeneticShell : IDisposable
         {
             shell.Dispose();
             if (strangerKey != null)
-                throw new InvalidOperationException($"the key of the router is not Keenetic:HostKeyFingerprint: {strangerKey}", e);
+                throw new InvalidOperationException(T($"the key of the router is not Keenetic:HostKeyFingerprint: {strangerKey}"), e);
             throw;
         }
     }
@@ -65,7 +66,7 @@ internal sealed partial class KeeneticShell : IDisposable
 
         // "Network::RoutingTable error[852002]: ..."
         return answer.Split('\n').FirstOrDefault(x => x.Contains(" error[", StringComparison.Ordinal)) is { } error
-            ? throw new InvalidOperationException($"the router refused: {error.Trim()}")
+            ? throw new InvalidOperationException(T($"the router refused: {error.Trim()}"))
             : answer;
     }
 

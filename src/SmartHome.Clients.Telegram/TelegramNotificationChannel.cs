@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using SmartHome.Core.Notifications;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Clients.Telegram;
 
@@ -32,7 +33,7 @@ internal sealed class TelegramNotificationChannel(TelegramBotClientProvider clie
 
         logger.LogWarning("Telegram rejected a notification for topic {Topic} of {Category}, sent to the general one: {Error}", topic, notification.Category, delivery.Error?.Message);
 
-        return await SendAsync(chatId, null, $"{notification.Text}\n\n⚠️ Not delivered to the topic of {notification.Category} ({topic}): {delivery.Error?.Message}", notification,
+        return await SendAsync(chatId, null, $"{notification.Text}\n\n{T($"⚠️ Not delivered to the topic of {Word(notification.Category.ToString())} ({topic}): {delivery.Error?.Message}")}", notification,
                                cancellationToken);
     }
 
@@ -51,7 +52,7 @@ internal sealed class TelegramNotificationChannel(TelegramBotClientProvider clie
         }
         catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
         {
-            return new NotificationDelivery(NotificationDeliveryStatus.Unreachable, new TimeoutException($"no answer in {options.Value.SendTimeout.TotalSeconds:0.#} s", e));
+            return new NotificationDelivery(NotificationDeliveryStatus.Unreachable, new TimeoutException(T($"no answer in {options.Value.SendTimeout.TotalSeconds:0.#} s"), e));
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {

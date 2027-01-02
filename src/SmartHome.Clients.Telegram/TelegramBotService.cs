@@ -53,7 +53,8 @@ internal sealed class TelegramBotService(
 
     private Task OnUpdateAsync(ITelegramBotClient bot, Update update, CancellationToken cancellationToken) => update.Type switch
     {
-        UpdateType.Message when update.Message!.From is { } from => OnMessageAsync(bot, update.Message, from, cancellationToken),
+        // Without a text - an event of a group: a member added, a topic created.
+        UpdateType.Message when update.Message is {From: { } from, Text: not null} => OnMessageAsync(bot, update.Message, from, cancellationToken),
         UpdateType.CallbackQuery => OnCallbackQueryAsync(bot, update.CallbackQuery!, cancellationToken),
         _ => Task.CompletedTask,
     };

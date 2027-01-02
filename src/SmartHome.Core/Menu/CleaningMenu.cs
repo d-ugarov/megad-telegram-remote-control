@@ -1,6 +1,7 @@
 using SmartHome.Core.Home;
 using SmartHome.Core.Valves;
 using System.Globalization;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Menu;
 
@@ -14,7 +15,7 @@ public sealed class CleaningMenu(CleaningService cleaning, HouseClock clock)
 
     public string ButtonText(MenuItem item) =>
         cleaning.UntilOf(item.Entity) is { } until
-            ? $"{MenuTexts.CleaningMark} {item.Text} — until {Time(until)}"
+            ? T($"{MenuTexts.CleaningMark} {item.Text} — until {Time(until)}")
             : $"{MenuTexts.CleaningMark} {item.Text}";
 
     public MenuPage Render(MenuPageNode page, MenuItem item)
@@ -22,18 +23,17 @@ public sealed class CleaningMenu(CleaningService cleaning, HouseClock clock)
         var until = cleaning.UntilOf(item.Entity);
 
         var text = until is { } end
-            ? $"Until {Time(end)} the leak sensor does not close the valves. Then it does again, and if it is still wet, the valves are closed. A restart of the server ends the cleaning. " +
-              "A button below sets the end anew, from now."
-            : "The leak sensor closes the valves. During the cleaning it does not, for the time chosen below.";
+            ? T($"Until {Time(end)} the leak sensor does not close the valves. Then it does again, and if it is still wet, the valves are closed. A restart of the server ends the cleaning. A button below sets the end anew, from now.")
+            : T($"The leak sensor closes the valves. During the cleaning it does not, for the time chosen below.");
 
         var buttons = new List<MenuButton>
         {
-            Button("30 min", CleaningChange.HalfHour),
-            Button("1 h", CleaningChange.Hour),
-            Button("2 h", CleaningChange.TwoHours),
+            Button(T($"30 min"), CleaningChange.HalfHour),
+            Button(T($"1 h"), CleaningChange.Hour),
+            Button(T($"2 h"), CleaningChange.TwoHours),
         };
         if (until != null)
-            buttons.Add(Button("⏹ End the cleaning", CleaningChange.End));
+            buttons.Add(Button(T($"⏹ End the cleaning"), CleaningChange.End));
 
         return new MenuPage($"{MenuTexts.CleaningMark} {item.Entity.Name}",
                             [text],

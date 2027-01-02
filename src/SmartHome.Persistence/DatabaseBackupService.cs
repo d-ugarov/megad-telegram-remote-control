@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SmartHome.Core.Events;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Persistence;
 
@@ -41,7 +42,7 @@ internal sealed class DatabaseBackupService(DatabaseCopies copies, DatabaseGate 
             return;
 
         reportedAt = now;
-        events.Publish(new ServerProblem($"No backup of the database: {error.Message}"));
+        events.Publish(new ServerProblem(T($"No backup of the database: {error.Message}")));
     }
 
     private async Task BackupIfDueAsync(CancellationToken cancellationToken)

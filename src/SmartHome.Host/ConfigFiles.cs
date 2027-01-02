@@ -1,4 +1,7 @@
 using Microsoft.Extensions.Configuration.Json;
+using SmartHome.Core.Common;
+using System.Text;
+using System.Text.Json;
 
 namespace SmartHome.Host;
 
@@ -20,6 +23,38 @@ public static class ConfigFiles
 
     /// <summary> Needed before the other files are read, so always in <see cref="DefaultDirectory"/>. </summary>
     public static string NLog => Path.GetFullPath(Path.Combine(DefaultDirectory, "nlog.config"));
+
+    /// <summary> The texts of the bot in the language of the house (see <see cref="Core.Common.Texts"/>); English without it. </summary>
+    public const string Texts = "texts.json";
+
+    private static readonly JsonSerializerOptions textsFormat = new() {ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true};
+
+    public static void UseTexts(IConfiguration configuration) =>
+        Core.Common.Texts.Use(LoadTexts(Path.Combine(configuration[DirectoryKey] ?? DefaultDirectory, Texts)));
+
+    /// <exception cref="InvalidDataException"> A translation has a value its text does not: it would fail when it is shown. </exception>
+    public static IReadOnlyDictionary<string, string> LoadTexts(string file)
+    {
+        if (!File.Exists(file))
+            return new Dictionary<string, string>();
+
+        var texts = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file), textsFormat)!;
+        foreach (var (text, translated) in texts)
+        {
+            try
+            {
+                var values = CompositeFormat.Parse(text).MinimumArgumentCount;
+                if (CompositeFormat.Parse(translated).MinimumArgumentCount > values)
+                    throw new FormatException($"only {values} values are there");
+            }
+            catch (FormatException e)
+            {
+                throw new InvalidDataException($"{Texts}: '{translated}': {e.Message}", e);
+            }
+        }
+
+        return texts;
+    }
 
     /// <summary>
     /// The secrets override the settings, and the settings - the house. The files go below every other source: environment variables

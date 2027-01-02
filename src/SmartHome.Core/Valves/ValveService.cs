@@ -4,6 +4,7 @@ using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using System.Collections.Concurrent;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Valves;
 
@@ -63,7 +64,7 @@ public sealed class ValveService(IDeviceGateway gateway, HomeEventBus events, Ti
         var sameDevice = gateway.ValvesOnTheDeviceOf(valve);
         var read = await gateway.ReadAsync(sameDevice, cancellationToken);
         if (sameDevice.Any(x => !read.ContainsKey(x.Id)))
-            return new CommandOutcome.Sent(OperationResult.Failed("the state of the valve relays could not be read"));
+            return new CommandOutcome.Sent(OperationResult.Failed(T($"the state of the valve relays could not be read")));
 
         if (sameDevice.Any(x => ActivityOf(x, read[x.Id]) != ValveActivity.Idle))
             return new CommandOutcome.Busy(read[valve.Id] is ValveValue relays && relays.Activity == ActivityOf(command));

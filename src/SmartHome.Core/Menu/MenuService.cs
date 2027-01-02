@@ -6,6 +6,7 @@ using SmartHome.Core.Home;
 using SmartHome.Core.Rules;
 using SmartHome.Core.State;
 using SmartHome.Core.Valves;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Menu;
 
@@ -171,7 +172,7 @@ public sealed class MenuService(
         List<string> text = problem == null ? [] : [problem];
         // Without it a switch loses its icon and "now on" loses its lines, and nobody knows why.
         text.AddRange(toRead.Where(x => !snapshot.ContainsKey(x.Id)).Select(x => gateway.DeviceOf(x)?.Name).OfType<string>().Distinct()
-                            .Select(x => $"⚠️ {x} does not answer: the state of its devices is not known."));
+                            .Select(x => T($"⚠️ {x} does not answer: the state of its devices is not known.")));
 
         return new MenuPage(page.Title, text, buttons, footer);
     }
@@ -217,7 +218,7 @@ public sealed class MenuService(
         (leaks.WasWetLately(sensor) || (await gateway.ReadAsync([sensor], cancellationToken)).GetValueOrDefault(sensor.Id) is OnOffValue {State: OnOff.On});
 
     private MenuPage AskSwitch(MenuPageNode page, Entity entity, SwitchCommand command) =>
-        Question(page, entity, [command == SwitchCommand.Off ? "Turn off?" : "Its state is not known. Switch over?"],
+        Question(page, entity, [command == SwitchCommand.Off ? T($"Turn off?") : T($"Its state is not known. Switch over?")],
                  new MenuAction.Switch(page.Id, entity.Id, command, timeProvider.GetUtcNow()));
 
     private static MenuPage Question(MenuPageNode page, Entity entity, IReadOnlyList<string> text, MenuAction yes) =>
@@ -234,7 +235,7 @@ public sealed class MenuService(
         if (result.IsSuccess && InputRuleEngine.Expected((state.Get(entity.Id)?.Value as OnOffValue)?.State, command) is { } expected)
             state.Set(entity.Id, new OnOffValue(expected), StateSource.Menu);
 
-        return result.IsSuccess ? null : $"⚠️ {entity.Name} not switched: {result.Error}";
+        return result.IsSuccess ? null : T($"⚠️ {entity.Name} not switched: {result.Error}");
     }
 
     private static SwitchCommand Opposite(OnOff state) => state == OnOff.On ? SwitchCommand.Off : SwitchCommand.On;

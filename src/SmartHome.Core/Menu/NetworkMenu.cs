@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using SmartHome.Core.Network;
 using System.Net.NetworkInformation;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Menu;
 
@@ -13,7 +14,7 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
     /// <summary> Telegram takes 100 buttons at most, the footer included. </summary>
     private const int MaxHosts = 90;
 
-    private const string DefaultPolicy = "Default";
+    private static string DefaultPolicy => T($"Default");
 
     public bool IsAvailable => network.IsEnabled;
 
@@ -21,17 +22,17 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
     {
         var read = await network.ReadAsync(cancellationToken);
         if (read.Data is not { } data)
-            return Failed($"The router has not been read: {read.Error}");
+            return Failed(T($"The router has not been read: {read.Error}"));
 
         var hosts = data.Hosts.Where(x => x.IsConnected == connected).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var others = data.Hosts.Count - hosts.Count;
 
         var buttons = hosts.Take(MaxHosts).Select(x => new MenuButton(ButtonText(x, data), new MenuAction.NetworkHost(x.Mac))).ToList();
         buttons.Add(connected
-                        ? new MenuButton($"Not in the network: {others}{MenuTexts.SubPageMark}", new MenuAction.Network(Connected: false))
-                        : new MenuButton($"In the network: {others}{MenuTexts.SubPageMark}", new MenuAction.Network(Connected: true)));
+                        ? new MenuButton(T($"Not in the network: {others}") + MenuTexts.SubPageMark, new MenuAction.Network(Connected: false))
+                        : new MenuButton(T($"In the network: {others}") + MenuTexts.SubPageMark, new MenuAction.Network(Connected: true)));
 
-        return new MenuPage(MenuTexts.Network, [$"{(connected ? "In the network" : "Not in the network")}: {hosts.Count}"], buttons,
+        return new MenuPage(MenuTexts.Network, [connected ? T($"In the network: {hosts.Count}") : T($"Not in the network: {hosts.Count}")], buttons,
                             [new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())]);
     }
 
@@ -40,14 +41,14 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
     {
         var read = await network.ReadAsync(cancellationToken);
         if (read.Data is not { } data)
-            return Failed($"The router has not been read: {read.Error}", result);
+            return Failed(T($"The router has not been read: {read.Error}"), result);
 
         if (data.Hosts.FirstOrDefault(x => x.Mac == mac) is not { } host)
-            return new MenuPage(MenuTexts.Network, ["The router does not know this client any more."], [], Footer());
+            return new MenuPage(MenuTexts.Network, [T($"The router does not know this client any more.")], [], Footer());
 
         List<string> text = result == null ? [] : [result];
-        text.Add(host.IsConnected ? $"In the network, {host.Ip}" : "Not in the network");
-        text.Add($"Policy: {PolicyName(host, data) ?? DefaultPolicy}");
+        text.Add(host.IsConnected ? T($"In the network, {host.Ip}") : T($"Not in the network"));
+        text.Add(T($"Policy: {PolicyName(host, data) ?? DefaultPolicy}"));
 
         List<MenuButton> buttons = [];
         if (WhyFixed(host) is { } reason)
@@ -77,7 +78,7 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
         var set = await network.SetPolicyAsync(mac, policy, cancellationToken);
         logger.LogInformation("Menu: network policy {Policy} for {Mac}: {Result}", policy ?? DefaultPolicy, mac, set.Report());
 
-        return set.IsSuccess ? await RenderHostAsync(mac, cancellationToken, "✅ Changed") : Failed(set.Error!);
+        return set.IsSuccess ? await RenderHostAsync(mac, cancellationToken, T($"✅ Changed")) : Failed(set.Error!);
     }
 
     private static string ButtonText(NetworkHost host, NetworkSnapshot data) => PolicyName(host, data) is { } policy ? $"{host.Name} — {policy}" : host.Name;
@@ -85,7 +86,7 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
     /// <summary> Null - the default one. </summary>
     private static string? PolicyName(NetworkHost host, NetworkSnapshot data) => host switch
     {
-        {IsBlocked: true} => "no internet",
+        {IsBlocked: true} => T($"no internet"),
         {Policy: { } id} => data.Policies.FirstOrDefault(x => x.Id == id)?.Name ?? id,
         _ => null,
     };
@@ -93,9 +94,9 @@ public sealed class NetworkMenu(INetworkGateway network, ILogger<NetworkMenu> lo
     /// <returns> Why the policy cannot be changed from here; null - it can. </returns>
     private static string? WhyFixed(NetworkHost host) => host switch
     {
-        {IsRegistered: false} => "Not registered on the router: it has no policies for such a client.",
-        {IsBlocked: true} => "The internet is forbidden to it on the router: allow it in the Keenetic app.",
-        _ when IsThisMachine(host) => "This is the server itself: without the internet the bot would go silent, and there would be nothing to change it back with.",
+        {IsRegistered: false} => T($"Not registered on the router: it has no policies for such a client."),
+        {IsBlocked: true} => T($"The internet is forbidden to it on the router: allow it in the Keenetic app."),
+        _ when IsThisMachine(host) => T($"This is the server itself: without the internet the bot would go silent, and there would be nothing to change it back with."),
         _ => null,
     };
 

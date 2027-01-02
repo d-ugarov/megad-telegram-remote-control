@@ -47,7 +47,7 @@ public sealed class FakeTelegramApi
             calls.Clear();
     }
 
-    public void SendText(long userId, string text)
+    public void SendText(long userId, string? text)
     {
         Enqueue(new JsonObject
                 {

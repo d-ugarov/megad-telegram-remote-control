@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SmartHome.Core.Events;
 using SmartHome.Core.Storage;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Persistence;
 
@@ -26,8 +27,7 @@ internal sealed class SqliteHomeStorage(IDbContextFactory<HomeDbContext> context
             if ((await context.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
                 copies.Create(DatabaseCopies.BeforeMigration);
             else if (copies.SetAside() is { } kept)
-                events.Publish(new ServerProblem("The database was missing or empty, the server has started with a new one: the readings of the meters and the settings are gone. "
-                                                 + $"The copies are kept in {kept}: to go back, stop the server and put the last one in place of {location.DatabaseFile}"));
+                events.Publish(new ServerProblem(T($"The database was missing or empty, the server has started with a new one: the readings of the meters and the settings are gone. The copies are kept in {kept}: to go back, stop the server and put the last one in place of {location.DatabaseFile}")));
 
             // The server is the only one here, so a lock found now is a lock left behind.
             if (File.Exists(location.DatabaseFile))

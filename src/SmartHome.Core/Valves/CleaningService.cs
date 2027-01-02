@@ -6,6 +6,7 @@ using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Events;
 using SmartHome.Core.Home;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Valves;
 
@@ -193,7 +194,7 @@ public sealed class CleaningService(
         catch (Exception e)
         {
             logger.LogError(e, "The check of the leak sensor of {Valve} failed", valve.Id);
-            events.Publish(new ServerProblem($"{valve.Name}: the leak sensor could not be checked, check it: {e.Message}"));
+            events.Publish(new ServerProblem(T($"{valve.Name}: the leak sensor could not be checked, check it: {e.Message}")));
         }
         finally
         {
@@ -241,7 +242,7 @@ public sealed class CleaningService(
                 return;
 
             if (++failures == FailuresToTell)
-                events.Publish(new ValveNotClosed(valve, outcome is CommandOutcome.Sent sent ? sent.Result.Error! : "another pulse is running"));
+                events.Publish(new ValveNotClosed(valve, outcome is CommandOutcome.Sent sent ? sent.Result.Error! : T($"another pulse is running")));
         }
     }
 

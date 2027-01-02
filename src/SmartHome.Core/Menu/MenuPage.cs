@@ -1,3 +1,5 @@
+using static SmartHome.Core.Common.Texts;
+
 namespace SmartHome.Core.Menu;
 
 /// <summary>
@@ -17,32 +19,31 @@ public sealed record MenuButton(string Text, MenuAction Action);
 
 public static class MenuTexts
 {
-    public const string Dashboard = "Dashboard";
-    public const string DashboardButton = "🔼 Dashboard";
-    public const string BackButton = "↩ Back";
+    public static string Dashboard => T($"Dashboard");
+    public static string DashboardButton => T($"🔼 Dashboard");
+    public static string BackButton => T($"↩ Back");
     public const string SubPageMark = " ▶";
-    public const string Yes = "✅ Yes";
-    public const string No = "✖️ No";
-    public const string SensorWet = "⚠️ The leak sensor is wet or was a few minutes ago. It does not fire again while it is wet: " +
-                                    "the controller will not close the valves by itself.";
+    public static string Yes => T($"✅ Yes");
+    public static string No => T($"✖️ No");
+    public static string SensorWet => T($"⚠️ The leak sensor is wet or was a few minutes ago. It does not fire again while it is wet: the controller will not close the valves by itself.");
     public const string PulseRunning = "⏳";
-    public const string Automations = "⚙️ Automations";
-    public const string AutomationsButton = "⚙️ Automations";
-    public const string NothingScheduled = "Nothing is scheduled.";
-    public const string Scheduled = "Scheduled:";
+    public static string Automations => T($"⚙️ Automations");
+    public static string AutomationsButton => T($"⚙️ Automations");
+    public static string NothingScheduled => T($"Nothing is scheduled.");
+    public static string Scheduled => T($"Scheduled:");
     public const string AutomationOn = "🟢";
     public const string AutomationOff = "🔘";
-    public const string Schedules = "🕒 Schedules";
-    public const string SchedulesButton = "🕒 Schedules";
-    public const string Vacation = "🏖 Vacation";
-    public const string VacationButton = "🏖 Vacation";
+    public static string Schedules => T($"🕒 Schedules");
+    public static string SchedulesButton => T($"🕒 Schedules");
+    public static string Vacation => T($"🏖 Vacation");
+    public static string VacationButton => T($"🏖 Vacation");
     public const string CleaningMark = "🧽";
-    public const string Notifications = "🔔 Notifications";
-    public const string NotificationsButton = "🔔 Notifications";
-    public const string Meters = "📊 Meters";
-    public const string MetersButton = "📊 Meters";
-    public const string Network = "🌐 Network";
-    public const string NetworkButton = "🌐 Network";
+    public static string Notifications => T($"🔔 Notifications");
+    public static string NotificationsButton => T($"🔔 Notifications");
+    public static string Meters => T($"📊 Meters");
+    public static string MetersButton => T($"📊 Meters");
+    public static string Network => T($"🌐 Network");
+    public static string NetworkButton => T($"🌐 Network");
     public const string Water = "💧";
     public const string Electricity = "⚡";
 }

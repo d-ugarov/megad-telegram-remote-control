@@ -39,10 +39,10 @@ public class NetworkTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(network.Describe(), Is.EqualTo(new[] {"# 🌐 Network\n\nIn the network: 2", "  [Phone]", "  [TV — VPN]", "  [Not in the network: 3 ▶]", "  [🔼 Dashboard]"}));
+            Assert.That(network.Describe(), Is.EqualTo(new[] {"# 🌐 Network\n\nIn the network: 2", "  [Phone] | [TV — VPN]", "  [Not in the network: 3 ▶]", "  [🔼 Dashboard]"}));
             Assert.That(tv.Describe(), Is.EqualTo(new[]
                                                   {
-                                                      "# TV\n\nIn the network, 192.168.0.40\n\nPolicy: VPN", "  [Default]", "  [✓ VPN]", "  [Second VPN]", "  [↩ Back] | [🔼 Dashboard]",
+                                                      "# TV\n\nIn the network, 192.168.0.40\n\nPolicy: VPN", "  [Default] | [✓ VPN]", "  [Second VPN]", "  [↩ Back] | [🔼 Dashboard]",
                                                   }));
             Assert.That(changed.Text, Is.EqualTo("TV\n\n✅ Changed\n\nIn the network, 192.168.0.40\n\nPolicy: Second VPN"));
             Assert.That(byDefault.Text, Does.EndWith("Policy: Default"));

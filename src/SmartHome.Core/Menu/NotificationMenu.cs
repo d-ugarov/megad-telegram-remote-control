@@ -1,4 +1,5 @@
 using SmartHome.Core.Notifications;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Menu;
 
@@ -13,10 +14,8 @@ public sealed class NotificationMenu(NotificationPreferences preferences)
 
         return new MenuPage(MenuTexts.Notifications,
                             [
-                                "Security (leaks, valves, the cleaning) and System (restarts of the controllers, failed commands, the server) always arrive, " +
-                                "with a sound.",
-                                "Events — presses and commands of the switches; Automation — automations and schedules; Meters — the meters. " +
-                                "A press switches the category: on → silent → off.",
+                                T($"Security (leaks, valves, the cleaning) and System (restarts of the controllers, failed commands, the server) always arrive, with a sound."),
+                                T($"Events — presses and commands of the switches; Automation — automations and schedules; Meters — the meters. A press switches the category: on → silent → off."),
                             ],
                             buttons,
                             [new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())]);
@@ -33,11 +32,12 @@ public sealed class NotificationMenu(NotificationPreferences preferences)
     private MenuButton Button(NotificationCategory category)
     {
         var mode = preferences.ModeOf(category);
+        var name = Word(category.ToString());
         var text = mode switch
         {
-            NotificationMode.On => $"🔔 {category} — on",
-            NotificationMode.Silent => $"🔕 {category} — silent",
-            _ => $"🚫 {category} — off",
+            NotificationMode.On => T($"🔔 {name} — on"),
+            NotificationMode.Silent => T($"🔕 {name} — silent"),
+            _ => T($"🚫 {name} — off"),
         };
 
         return new MenuButton(text, new MenuAction.ChangeNotifications(category, Next(mode)));

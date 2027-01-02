@@ -4,6 +4,7 @@ using SmartHome.Core.Meters;
 using SmartHome.Core.Storage;
 using System.Globalization;
 using System.Text;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Menu;
 
@@ -36,15 +37,15 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         {
             period switch
             {
-                MeterPeriod.ThisMonth => $"The reading now and the consumption in {MonthName(month)}.",
-                MeterPeriod.LastMonth => $"The reading at the end of {MonthName(month.AddMonths(-1))} and the consumption in it.",
-                _ => "The consumption by months, all the meters of a kind together.",
+                MeterPeriod.ThisMonth => T($"The reading now and the consumption in {Month(month)}."),
+                MeterPeriod.LastMonth => T($"The reading at the end of {Month(month.AddMonths(-1))} and the consumption in it."),
+                _ => T($"The consumption by months, all the meters of a kind together."),
             },
         };
         if (problem != null)
             paragraphs.Add(problem);
         if (home.Meters.Any(x => x.Meter!.CountsPulses && !read.Contains(x.Id)))
-            paragraphs.Add("⚠️ The controller does not answer: the water is as of the last reading.");
+            paragraphs.Add(T($"⚠️ The controller does not answer: the water is as of the last reading."));
 
         var tables = period == MeterPeriod.Year
             ? [YearTotals(histories, month)]
@@ -53,9 +54,9 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         var buttons = home.Meters.Select(x => new MenuButton($"{Icon(x)} {x.Name}", new MenuAction.Meter(x.Id, Year: false))).ToList();
         IReadOnlyList<MenuButton> periods =
         [
-            PeriodButton("This month", MeterPeriod.ThisMonth),
-            PeriodButton("Last month", MeterPeriod.LastMonth),
-            PeriodButton("12 months", MeterPeriod.Year),
+            PeriodButton(T($"This month"), MeterPeriod.ThisMonth),
+            PeriodButton(T($"Last month"), MeterPeriod.LastMonth),
+            PeriodButton(T($"12 months"), MeterPeriod.Year),
         ];
 
         return new MenuPage(MenuTexts.Meters, paragraphs, buttons, [new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())])
@@ -88,7 +89,7 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         var rows = new List<string[]>();
         if (year)
         {
-            rows.Add(["", "used", "reading"]);
+            rows.Add(["", T($"used"), T($"reading")]);
             for (var m = month; m >= month.AddMonths(-11); m = m.AddMonths(-1))
             {
                 var end = m == month ? today : m.AddMonths(1).AddDays(-1);
@@ -101,21 +102,21 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         {
             if (spec.CountsPulses)
             {
-                rows.Add(["Today", notes.Mark(spec, history.Between(today, today))]);
-                rows.Add(["Yesterday", notes.Mark(spec, history.Between(today.AddDays(-1), today.AddDays(-1)))]);
+                rows.Add([T($"Today"), notes.Mark(spec, history.Between(today, today))]);
+                rows.Add([T($"Yesterday"), notes.Mark(spec, history.Between(today.AddDays(-1), today.AddDays(-1)))]);
             }
 
-            rows.Add([MonthName(month), notes.Mark(spec, history.Between(month, today))]);
-            rows.Add([MonthName(month.AddMonths(-1)), notes.Mark(spec, history.Between(month.AddMonths(-1), month.AddDays(-1)))]);
+            rows.Add([Month(month), notes.Mark(spec, history.Between(month, today))]);
+            rows.Add([Month(month.AddMonths(-1)), notes.Mark(spec, history.Between(month.AddMonths(-1), month.AddDays(-1)))]);
         }
 
         var buttons = new List<MenuButton>();
         if (result != null && NextToEnter(meter) is { } next)
-            buttons.Add(new MenuButton($"✏️ Next: {next.Name}", new MenuAction.MeterInput(next.Id, clock.Now, "")));
+            buttons.Add(new MenuButton(T($"✏️ Next: {next.Name}"), new MenuAction.MeterInput(next.Id, clock.Now, "")));
         buttons.Add(year
-                        ? new MenuButton("📅 This month", new MenuAction.Meter(meter.Id, Year: false))
-                        : new MenuButton("📅 12 months", new MenuAction.Meter(meter.Id, Year: true)));
-        buttons.Add(new MenuButton(spec.CountsPulses ? "✏️ By the dial" : "✏️ Enter the reading", new MenuAction.MeterInput(meter.Id, clock.Now, "")));
+                        ? new MenuButton(T($"📅 This month"), new MenuAction.Meter(meter.Id, Year: false))
+                        : new MenuButton(T($"📅 12 months"), new MenuAction.Meter(meter.Id, Year: true)));
+        buttons.Add(new MenuButton(spec.CountsPulses ? T($"✏️ By the dial") : T($"✏️ Enter the reading"), new MenuAction.MeterInput(meter.Id, clock.Now, "")));
 
         return new MenuPage($"{Icon(meter)} {meter.Name}", paragraphs, buttons, Footer())
         {
@@ -136,10 +137,10 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         var paragraphs = new List<string>();
         if (message != null)
             paragraphs.Add(message);
-        paragraphs.Add(spec.CountsPulses ? $"The reading of the dial, {spec.Unit}:" : $"The reading, {spec.Unit}:");
+        paragraphs.Add(spec.CountsPulses ? T($"The reading of the dial, {Word(spec.Unit)}:") : T($"The reading, {Word(spec.Unit)}:"));
         paragraphs.Add($"➡️ {(digits.Length > 0 ? digits : "…")}");
         if (current != null)
-            paragraphs.Add($"Now: {Format(spec, current.Value)} {spec.Unit}{(value < current ? " — ⚠️ the typed one is less" : "")}");
+            paragraphs.Add(T($"Now: {Format(spec, current.Value)} {Word(spec.Unit)}") + $"{(value < current ? T($" — ⚠️ the typed one is less") : "")}");
 
         IReadOnlyList<IReadOnlyList<MenuButton>> keypad =
         [
@@ -149,10 +150,10 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
             [Key('.'), Key('0'), new MenuButton("⌫", new MenuAction.MeterInput(meter.Id, opened, MeterReadingInput.Erase(digits)))],
         ];
         var save = value is { } typed
-            ? new List<MenuButton> {new($"✅ Save {Format(spec, typed)} {spec.Unit}", new MenuAction.SaveMeter(meter.Id, opened, digits))}
+            ? new List<MenuButton> {new(T($"✅ Save {Format(spec, typed)} {Word(spec.Unit)}"), new MenuAction.SaveMeter(meter.Id, opened, digits))}
             : [];
 
-        return new MenuPage($"✏️ {meter.Name}", paragraphs, [], [new MenuButton("✖️ Cancel", new MenuAction.Meter(meter.Id, Year: false))])
+        return new MenuPage($"✏️ {meter.Name}", paragraphs, [], [new MenuButton(T($"✖️ Cancel"), new MenuAction.Meter(meter.Id, Year: false))])
         {
             Grid = [..keypad, ..save.Select(x => (IReadOnlyList<MenuButton>)[x])],
         };
@@ -171,10 +172,10 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         var spec = meter.Meter!;
         return await meters.EnterAsync(meter, value, cancellationToken) switch
         {
-            EntryResult.Saved => await RenderMeterAsync(meter, year: false, cancellationToken, $"✅ Saved: {Format(spec, value)} {spec.Unit}."),
+            EntryResult.Saved => await RenderMeterAsync(meter, year: false, cancellationToken, T($"✅ Saved: {Format(spec, value)} {Word(spec.Unit)}.")),
             EntryResult.NotSaved => await RenderMeterAsync(meter, year: false, cancellationToken,
-                                                           $"⚠️ {Format(spec, value)} {spec.Unit} is not saved in the database: it is kept until a restart of the server."),
-            _ => RenderInput(meter, opened, digits, "⚠️ Not saved: the controller does not answer, the pulses of now are unknown. Try again."),
+                                                           T($"⚠️ {Format(spec, value)} {Word(spec.Unit)} is not saved in the database: it is kept until a restart of the server.")),
+            _ => RenderInput(meter, opened, digits, T($"⚠️ Not saved: the controller does not answer, the pulses of now are unknown. Try again.")),
         };
     }
 
@@ -182,8 +183,8 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
 
     private MenuPage OutOfDate(Entity meter) =>
         new($"✏️ {meter.Name}",
-            ["This keypad is out of date. Open it again."],
-            [new MenuButton(meter.Meter!.CountsPulses ? "✏️ By the dial" : "✏️ Enter the reading", new MenuAction.MeterInput(meter.Id, clock.Now, ""))],
+            [T($"This keypad is out of date. Open it again.")],
+            [new MenuButton(meter.Meter!.CountsPulses ? T($"✏️ By the dial") : T($"✏️ Enter the reading"), new MenuAction.MeterInput(meter.Id, clock.Now, ""))],
             Footer());
 
     /// <summary> The next meter of the same resource without pulses: the day and the night of the electricity are entered one after another. </summary>
@@ -202,15 +203,15 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
 
         if (reading.Value is not { } value)
             return spec.CountsPulses
-                ? "The reading is not set: enter the reading of the dial, the pulses are counted from it."
-                : "No reading entered yet.";
+                ? T($"The reading is not set: enter the reading of the dial, the pulses are counted from it.")
+                : T($"No reading entered yet.");
 
         if (!spec.CountsPulses)
-            return $"Entered {Day(reading.EnteredOn)}: {Format(spec, value)} {spec.Unit}";
+            return T($"Entered {Date(reading.EnteredOn)}: {Format(spec, value)} {Word(spec.Unit)}");
 
         return read
-            ? $"Now: {Format(spec, value)} {spec.Unit}"
-            : $"Now: {Format(spec, value)} {spec.Unit} — the controller does not answer, as of {Time(reading.UpdatedAt)}";
+            ? T($"Now: {Format(spec, value)} {Word(spec.Unit)}")
+            : T($"Now: {Format(spec, value)} {Word(spec.Unit)} — the controller does not answer, as of {Time(reading.UpdatedAt)}");
     }
 
     private string PeriodTable(IReadOnlyList<Entity> group, IReadOnlyDictionary<string, MeterHistory> histories, MeterPeriod period, DateOnly month)
@@ -222,8 +223,8 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
 
         List<string[]> rows =
         [
-            [$"{Icon(group[0])} {(spec.IsWater ? "Water" : "Electricity")}, {spec.Unit}", period == MeterPeriod.ThisMonth ? "now" : to.ToString("dd.MM", culture),
-             from.ToString("MMMM", culture)],
+            [$"{Icon(group[0])} {(spec.IsWater ? T($"Water") : T($"Electricity"))}, {Word(spec.Unit)}", period == MeterPeriod.ThisMonth ? T($"now") : to.ToString("dd.MM", culture),
+             Word(from.ToString("MMMM", culture))],
         ];
         foreach (var meter in group)
         {
@@ -232,7 +233,7 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         }
 
         foreach (var meter in group.Where(x => !x.Meter!.CountsPulses))
-            notes.Add($"{meter.Name}: {(meters.ReadingOf(meter).EnteredOn is { } day ? $"entered {Day(day)}" : "not entered yet")}");
+            notes.Add($"{meter.Name}: {(meters.ReadingOf(meter).EnteredOn is { } day ? T($"entered {Date(day)}") : T($"not entered yet"))}");
 
         return Table(rows) + notes;
     }
@@ -267,9 +268,9 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
 
         static string Header(MeterResource resource) => resource switch
         {
-            MeterResource.ColdWater => "cold, m³",
-            MeterResource.HotWater => "hot, m³",
-            _ => "kWh",
+            MeterResource.ColdWater => T($"cold, m³"),
+            MeterResource.HotWater => T($"hot, m³"),
+            _ => T($"kWh"),
         };
     }
 
@@ -284,7 +285,7 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
         {
             var days = await meters.DaysAsync(meter, from, cancellationToken);
             if (!days.IsSuccess)
-                problem = $"⚠️ The history is unavailable: {days.Error}";
+                problem = T($"⚠️ The history is unavailable: {days.Error}");
 
             result[meter.Id] = new MeterHistory(days.Data ?? [], meters.ReadingOf(meter).Value, today);
         }
@@ -308,11 +309,9 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
 
     private static DateOnly FirstOfMonth(DateOnly day) => new(day.Year, day.Month, 1);
 
-    private static string MonthName(DateOnly month) => month.ToString("MMMM yyyy", culture);
+    private static string ShortMonth(DateOnly month) => $"{Word(month.ToString("MMM", culture))} {month.Year}";
 
-    private static string ShortMonth(DateOnly month) => month.ToString("MMM yyyy", culture);
-
-    private static string Day(DateOnly? day) => day?.ToString("dd.MM.yyyy", culture) ?? "?";
+    private static string Date(DateOnly? day) => day?.ToString("dd.MM.yyyy", culture) ?? "?";
 
     private string Time(DateTimeOffset? time) => time is { } t ? clock.ToLocal(t).ToString("dd.MM HH:mm", culture) : "?";
 
@@ -330,7 +329,7 @@ public sealed class MeterMenu(HomeModel home, MeterService meters, HouseClock cl
             if (consumption.Since is not { } since)
                 return text;
 
-            var note = $"* since {since.ToString("dd.MM.yyyy", culture)}";
+            var note = T($"* since {since.ToString("dd.MM.yyyy", culture)}");
             if (!lines.Contains(note))
                 lines.Add(note);
             return text + "*";

@@ -45,6 +45,7 @@ static WebApplication Build(string[] args, bool log)
     var builder = WebApplication.CreateBuilder(args);
 
     builder.Configuration.AddConfigFiles();
+    ConfigFiles.UseTexts(builder.Configuration);
     builder.UseDefaultListenAddress();
     builder.Host.UseSystemd();
     // A service that cannot be created stops the server at the start, not at the first press that needs it.

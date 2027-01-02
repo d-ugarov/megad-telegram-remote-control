@@ -1,5 +1,7 @@
+using SmartHome.Core.Common;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Menu;
+using SmartHome.Host;
 using SmartHome.Tests.Infrastructure;
 
 namespace SmartHome.Tests.Contract;
@@ -24,12 +26,15 @@ public class TelegramMenuGoldenTests(House house)
         factory = new HomeServerFactory(house);
         client = factory.CreateClient();
         await factory.WaitForBotAsync();
+        // As the people in the house see it, in their language.
+        Texts.Use(ConfigFiles.LoadTexts(Path.Combine(house.HomeDirectory, ConfigFiles.Texts)));
         bot = new BotSession(factory.Network.Telegram);
     }
 
     [OneTimeTearDown]
     public async Task OneTimeTearDown()
     {
+        Texts.Use(new Dictionary<string, string>());
         client?.Dispose();
         if (factory != null)
             await factory.DisposeAsync();

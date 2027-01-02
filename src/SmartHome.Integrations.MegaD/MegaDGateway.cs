@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using SmartHome.Core.Common;
 using SmartHome.Core.Devices;
 using SmartHome.Core.Entities;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Integrations.MegaD;
 
@@ -88,7 +89,7 @@ internal sealed class MegaDGateway(MegaDBindings bindings, MegaDClient client, D
 
         // "Everything off" is a dozen commands: the ones for a controller without power must not hold up the others.
         if (availability.IsDown(bindings.InfoOf(binding.Controller)))
-            return Task.FromResult(OperationResult.Failed($"{binding.Controller.Name} does not answer"));
+            return Task.FromResult(OperationResult.Failed(T($"{binding.Controller.Name} does not answer")));
 
         return InvokeOperations.InvokeAsync(logger, $"{binding.Controller.Name} {binding.Port}:{value} ({entity.Id})",
                                             () => AskAsync(binding.Controller, () => client.SetAsync(binding.Controller, binding.Port, value, cancellationToken), cancellationToken));

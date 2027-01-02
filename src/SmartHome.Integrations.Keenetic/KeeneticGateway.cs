@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SmartHome.Core.Common;
 using SmartHome.Core.Network;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Integrations.Keenetic;
 
@@ -42,7 +43,7 @@ internal sealed class KeeneticGateway(IOptions<KeeneticOptions> options, ILogger
             }
             catch (Exception e)
             {
-                throw new InvalidOperationException($"the policy is changed, but not saved on the router: {e.Message}", e);
+                throw new InvalidOperationException(T($"the policy is changed, but not saved on the router: {e.Message}"), e);
             }
         }, cancellationToken));
 
@@ -58,7 +59,7 @@ internal sealed class KeeneticGateway(IOptions<KeeneticOptions> options, ILogger
         }
         catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException($"no answer in {timeout.TotalSeconds:0} s", e);
+            throw new TimeoutException(Texts.T($"no answer in {timeout.TotalSeconds:0} s"), e);
         }
     }
 }

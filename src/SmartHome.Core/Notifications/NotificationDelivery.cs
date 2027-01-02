@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using SmartHome.Core.Home;
 using System.Globalization;
 using System.Threading.Channels;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Notifications;
 
@@ -103,7 +104,7 @@ internal sealed class NotificationSender(NotificationQueue queue, INotificationC
             for (var isRepeat = false;; isRepeat = true)
             {
                 var isLate = isRepeat || timeProvider.GetElapsedTime(since) > lateAfter;
-                var message = isLate ? notification with {Text = $"{notification.Text}\n\n🕒 {Time(notification.Time)}, delivered late"} : notification;
+                var message = isLate ? notification with {Text = $"{notification.Text}\n\n{T($"🕒 {Time(notification.Time)}, delivered late")}"} : notification;
                 if (await SendAsync(message, stoppingToken, isRepeat) != NotificationDeliveryStatus.Unreachable)
                     break;
 

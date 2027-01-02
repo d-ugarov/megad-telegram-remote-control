@@ -6,6 +6,7 @@ using SmartHome.Core.Events;
 using SmartHome.Core.Home;
 using SmartHome.Core.Menu;
 using System.Globalization;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Notifications;
 
@@ -58,13 +59,13 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
     private static (string Key, Func<int, string> Repeats)? Burst(HomeEvent homeEvent) => homeEvent switch
     {
         DeviceEventReceived {Kind: DeviceEventKind.LeakProtection, Entity: {Type: EntityType.Sensor} sensor} x =>
-            ($"sensor:{sensor.Id}", count => $"{x.Device}: {sensor.Name}: {count} more {Times(count)} in a minute"),
+            ($"sensor:{sensor.Id}", count => T($"{x.Device}: {sensor.Name}: {count} more {Times(count)} in a minute")),
         LeakHeldBack x =>
-            ($"held:{x.Sensor.Id}", count => $"🚨 {x.Sensor.Name} fired {count} more {Times(count)} during the cleaning — {x.Valve.Name} not closed"),
+            ($"held:{x.Sensor.Id}", count => T($"🚨 {x.Sensor.Name} fired {count} more {Times(count)} during the cleaning — {x.Valve.Name} not closed")),
         _ => null,
     };
 
-    private static string Times(int count) => count == 1 ? "time" : "times";
+    private static string Times(int count) => count == 1 ? T($"time") : T($"times");
 
     /// <summary> A command that failed is <see cref="NotificationCategory.System"/>: turning its category down does not hide it. </summary>
     internal static NotificationCategory Category(HomeEvent homeEvent) => homeEvent switch
@@ -85,30 +86,30 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
     internal string? Format(HomeEvent homeEvent) => homeEvent switch
     {
         DeviceEventReceived x => $"{x.Device}: {x.Text}",
-        DeviceRestarted x => $"🔄 {x.Device} restarted",
-        RuleCommandExecuted x => $"→ {x.Target.Name}: {Command(x.Command)} — {Outcome(x.Outcome)}",
-        ValveCommandExecuted x => $"💧 {x.Valve.Name}: {(x.Command == ValveCommand.Open ? "open" : "close")} — {Outcome(x.Outcome)}",
-        AutomationCommandExecuted x => $"🤖 {x.Origin} → {x.Target.Name}: {Texts.Of(x.Command)} — {Outcome(x.Outcome)}",
+        DeviceRestarted x => T($"🔄 {x.Device} restarted"),
+        RuleCommandExecuted x => T($"→ {x.Target.Name}: {Command(x.Command)} — {Outcome(x.Outcome)}"),
+        ValveCommandExecuted x => $"💧 {x.Valve.Name}: {(x.Command == ValveCommand.Open ? T($"open") : T($"close"))} — {Outcome(x.Outcome)}",
+        AutomationCommandExecuted x => T($"🤖 {x.Origin} → {x.Target.Name}: {Of(x.Command)} — {Outcome(x.Outcome)}"),
         ServerProblem x => $"⚠️ {x.Text}",
-        CleaningStarted x => $"🧽 {x.Valve.Name}: cleaning until {Time(x.Until)}, the leak sensor does not close the valves",
-        LeakHeldBack x => $"🚨 {x.Sensor.Name} fired during the cleaning — {x.Valve.Name} not closed",
-        LeakSensorChecked {Sensor: SensorCheck.Dry} x => $"🧽 {x.Valve.Name}: cleaning over, the leak sensor closes the valves again",
-        LeakSensorChecked {Sensor: SensorCheck.Wet} x => $"🚨 {x.Valve.Name}: the leak sensor is wet — closing the valves",
-        LeakSensorChecked x => $"⚠️ {x.Valve.Name}: cleaning over, the leak sensor could not be read — check it: a sensor still wet does not close the valves",
-        ValveNotClosed x => $"🚨 {x.Valve.Name} is NOT closed, the leak sensor is wet: {x.Reason}. Close the water by hand; the server goes on trying",
+        CleaningStarted x => T($"🧽 {x.Valve.Name}: cleaning until {Time(x.Until)}, the leak sensor does not close the valves"),
+        LeakHeldBack x => T($"🚨 {x.Sensor.Name} fired during the cleaning — {x.Valve.Name} not closed"),
+        LeakSensorChecked {Sensor: SensorCheck.Dry} x => T($"🧽 {x.Valve.Name}: cleaning over, the leak sensor closes the valves again"),
+        LeakSensorChecked {Sensor: SensorCheck.Wet} x => T($"🚨 {x.Valve.Name}: the leak sensor is wet — closing the valves"),
+        LeakSensorChecked x => T($"⚠️ {x.Valve.Name}: cleaning over, the leak sensor could not be read — check it: a sensor still wet does not close the valves"),
+        ValveNotClosed x => T($"🚨 {x.Valve.Name} is NOT closed, the leak sensor is wet: {x.Reason}. Close the water by hand; the server goes on trying"),
         LeakFound when !settings.Value.HealthEnabled => null,
-        LeakFound x => $"🚨 {x.Sensor.Name} is wet, and it has not been reported: the server, the controller or the network was down. Check the bathroom and {x.Valve.Name}",
-        AutomationGaveUp x => $"⚠️ {x.Origin} → {x.Target.Name}: {Texts.Of(x.Command)} not done, given up after {Texts.Duration(x.Late)}: the controller did not answer",
-        StorageUnavailable x => $"⚠️ The database does not save: {x.Error}. The server works from memory; what changes now is forgotten with a restart",
-        StorageAvailable x => $"✅ The database saves again, after {Texts.Duration(x.Outage)}",
-        DelayedActionDropped x => $"⚠️ {x.Origin}: {x.Action} not done, {Texts.Duration(x.Late)} late (the server was down)",
+        LeakFound x => T($"🚨 {x.Sensor.Name} is wet, and it has not been reported: the server, the controller or the network was down. Check the bathroom and {x.Valve.Name}"),
+        AutomationGaveUp x => T($"⚠️ {x.Origin} → {x.Target.Name}: {Of(x.Command)} not done, given up after {Duration(x.Late)}: the controller did not answer"),
+        StorageUnavailable x => T($"⚠️ The database does not save: {Word(x.Error)}. The server works from memory; what changes now is forgotten with a restart"),
+        StorageAvailable x => T($"✅ The database saves again, after {Duration(x.Outage)}"),
+        DelayedActionDropped x => T($"⚠️ {x.Origin}: {x.Action} not done, {Duration(x.Late)} late (the server was down)"),
         DeviceUnavailable or DeviceAvailable or ServerStarted when !settings.Value.HealthEnabled => null,
-        DeviceUnavailable x => $"⚠️ {x.Device.Name} does not answer: {x.Error}. Check its power and network{(x.Device.GuardsLeaks ? " — the leak protection runs on it" : "")}",
-        DeviceAvailable x => $"✅ {x.Device.Name} answers again, after {Texts.Duration(x.Outage)}",
-        ServerStarted {Crashes: > 0} x => $"⚠️ Server started again, version {x.Version}: the previous run did not stop normally (a crash or a power cut)"
-                                          + (x.Crashes > 1 ? $", {x.Crashes} times since the last message" : ""),
-        ServerStarted x => $"🟢 Server started, version {x.Version}{(x.Downtime is { } downtime ? $", was down {Texts.Duration(downtime)}" : "")}",
-        MeterReadingEntered x => $"✏️ {x.Meter.Name}: {Reading(x.Meter, x.Reading)} entered{(x.Previous is { } previous ? $", was {Reading(x.Meter, previous)}" : "")}",
+        DeviceUnavailable x => T($"⚠️ {x.Device.Name} does not answer: {Word(x.Error)}. Check its power and network") + (x.Device.GuardsLeaks ? T($" — the leak protection runs on it") : ""),
+        DeviceAvailable x => T($"✅ {x.Device.Name} answers again, after {Duration(x.Outage)}"),
+        ServerStarted {Crashes: > 0} x => T($"⚠️ Server started again, version {x.Version}: the previous run did not stop normally (a crash or a power cut)")
+                                          + (x.Crashes > 1 ? T($", {x.Crashes} times since the last message") : ""),
+        ServerStarted x => T($"🟢 Server started, version {x.Version}") + (x.Downtime is { } downtime ? T($", was down {Duration(downtime)}") : ""),
+        MeterReadingEntered x => T($"✏️ {x.Meter.Name}: {Reading(x.Meter, x.Reading)} entered") + (x.Previous is { } previous ? T($", was {Reading(x.Meter, previous)}") : ""),
         _ => null,
     };
 
@@ -130,24 +131,24 @@ internal sealed class NotificationService(NotificationQueue queue, NotificationB
 
     private string Time(DateTimeOffset time) => clock.ToLocal(time).ToString("HH:mm", CultureInfo.InvariantCulture);
 
-    private static string Reading(Entity meter, decimal value) => $"{MeterMenu.Format(meter.Meter!, value)} {meter.Meter!.Unit}";
+    private static string Reading(Entity meter, decimal value) => $"{MeterMenu.Format(meter.Meter!, value)} {Word(meter.Meter!.Unit)}";
 
     private static string Command(SwitchCommand command) => command switch
     {
-        SwitchCommand.On => "on",
-        SwitchCommand.Off => "off",
-        SwitchCommand.Toggle => "toggle",
+        SwitchCommand.On => T($"on"),
+        SwitchCommand.Off => T($"off"),
+        SwitchCommand.Toggle => T($"toggle"),
         _ => command.ToString(),
     };
 
     private static string Outcome(CommandOutcome outcome) => outcome switch
     {
-        CommandOutcome.Sent {Result.IsSuccess: true} => "OK",
-        CommandOutcome.Sent x => $"⚠️ failed: {x.Result.Error}",
-        CommandOutcome.Skipped x => $"skipped, already {Texts.Of(x.State)}",
-        CommandOutcome.Busy => "skipped, the previous pulse is still running",
-        CommandOutcome.Withheld {Reason: WithheldReason.Vacation} => "skipped, vacation",
-        CommandOutcome.Withheld {Reason: WithheldReason.SkippedOnce} => "skipped once from the menu",
+        CommandOutcome.Sent {Result.IsSuccess: true} => T($"OK"),
+        CommandOutcome.Sent x => T($"⚠️ failed: {Word(x.Result.Error!)}"),
+        CommandOutcome.Skipped x => T($"skipped, already {Of(x.State)}"),
+        CommandOutcome.Busy => T($"skipped, the previous pulse is still running"),
+        CommandOutcome.Withheld {Reason: WithheldReason.Vacation} => T($"skipped, vacation"),
+        CommandOutcome.Withheld {Reason: WithheldReason.SkippedOnce} => T($"skipped once from the menu"),
         _ => outcome.ToString(),
     };
 }

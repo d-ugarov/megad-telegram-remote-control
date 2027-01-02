@@ -11,6 +11,7 @@ using SmartHome.Core.Storage;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.Channels;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Automations;
 
@@ -44,7 +45,7 @@ public sealed class AutomationEngine(
     IOptions<AutomationSettings> settings,
     ILogger<AutomationEngine> logger) : BackgroundService, IHomeEventHandler
 {
-    public const string AutoOffName = "Auto-off";
+    public static string AutoOffName => T($"Auto-off");
 
     /// <summary>
     /// A scheduled action that is late by more than this - the server was down - is dropped: the house has lived without
@@ -111,7 +112,7 @@ public sealed class AutomationEngine(
     public static string Describe(DelayedAction action) => action.Work switch
     {
         DelayedWork.Command x => $"{x.Target.Name}: {Texts.Of(x.State)}",
-        DelayedWork.Check x => x.Rule.Commands is {Count: > 0} commands ? $"{Describe(commands)} (if still so)" : $"rule #{x.Rule.Index + 1} (if still so)",
+        DelayedWork.Check x => x.Rule.Commands is {Count: > 0} commands ? T($"{Describe(commands)} (if still so)") : T($"rule #{x.Rule.Index + 1} (if still so)"),
         DelayedWork.Run x => Describe(x.Rule.Commands),
         _ => action.Key,
     };
@@ -365,7 +366,7 @@ public sealed class AutomationEngine(
 
         if (run.Skip)
         {
-            logger.LogInformation("Schedule {Rule}: the run at {Time:yyyy-MM-dd HH:mm} is skipped once", run.Rule, clock.ToLocal(run.Time));
+            logger.LogInformation("Schedule {Rule}: the run at {Time:yyyy-MM-dd HH:mm zzz} is skipped once", run.Rule, clock.ToLocal(run.Time));
             Withhold(WithheldReason.SkippedOnce, run.Rule.Commands);
             return;
         }
@@ -432,7 +433,7 @@ public sealed class AutomationEngine(
         }
         else if (failedSince != null && !read.ContainsKey(target.Id))
         {
-            outcome = new CommandOutcome.Sent(OperationResult.Failed("the controller still does not answer"));
+            outcome = new CommandOutcome.Sent(OperationResult.Failed(T($"the controller still does not answer")));
         }
         else
         {
@@ -596,7 +597,7 @@ public sealed class AutomationEngine(
         lock (sync)
             pending[action.Key] = action;
 
-        logger.LogInformation("Scheduled {Key} at {Due:yyyy-MM-dd HH:mm:ss}: {Action}", action.Key, clock.ToLocal(action.Due), Describe(action));
+        logger.LogInformation("Scheduled {Key} at {Due:yyyy-MM-dd HH:mm:ss zzz}: {Action}", action.Key, clock.ToLocal(action.Due), Describe(action));
         await InvokeOperations.InvokeAsync(logger, $"Save scheduled {action.Key}", () => storage.SaveDelayedActionAsync(ToStored(action), CancellationToken.None));
     }
 

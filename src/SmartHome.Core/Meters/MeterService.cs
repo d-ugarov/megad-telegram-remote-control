@@ -7,6 +7,7 @@ using SmartHome.Core.Events;
 using SmartHome.Core.Home;
 using SmartHome.Core.State;
 using SmartHome.Core.Storage;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Meters;
 
@@ -159,7 +160,7 @@ public sealed class MeterService(
         lock (sync)
         {
             if (!saving)
-                return OperationResult<IReadOnlyList<StoredMeterDay>>.Failed("the database is unavailable");
+                return OperationResult<IReadOnlyList<StoredMeterDay>>.Failed(T($"the database is unavailable"));
         }
 
         return await InvokeOperations.InvokeAsync(logger, $"Load the readings of {meter.Id}", () => storage.LoadMeterDaysAsync(meter.Id, from, cancellationToken));
@@ -210,7 +211,7 @@ public sealed class MeterService(
     private Task<OperationResult> Save(Entity meter, Current current, IReadOnlyList<StoredMeterDay> days)
     {
         if (!saving)
-            return Task.FromResult(OperationResult.Failed("the database is unavailable"));
+            return Task.FromResult(OperationResult.Failed(T($"the database is unavailable")));
 
         return persistence.SaveAsync(new StoredMeter(meter.Id, current.Reading, current.Counter, current.UpdatedAt!.Value, current.EnteredOn), days);
     }

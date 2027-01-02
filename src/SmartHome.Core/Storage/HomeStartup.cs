@@ -10,6 +10,7 @@ using SmartHome.Core.Meters;
 using SmartHome.Core.Notifications;
 using SmartHome.Core.State;
 using System.Threading.Channels;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Storage;
 
@@ -44,7 +45,7 @@ internal sealed class HomeStartup(
 
         if (!result.IsSuccess)
         {
-            events.Publish(new ServerProblem($"Database unavailable, the state is kept in memory only: {result.Error}"));
+            events.Publish(new ServerProblem(T($"Database unavailable, the state is kept in memory only: {result.Error}")));
             // Schedules and the auto-off still run: from now on, without what was saved.
             await automations.LoadAsync(fromStorage: false, cancellationToken);
         }
@@ -66,7 +67,7 @@ internal sealed class HomeStartup(
             var result = await InvokeOperations.InvokeAsync(logger, $"Restore {part}", restore);
             cancellationToken.ThrowIfCancellationRequested();
             if (!result.IsSuccess)
-                events.Publish(new ServerProblem($"Not restored from the database: {part}: {result.Error}"));
+                events.Publish(new ServerProblem(T($"Not restored from the database: {Word(part)}: {result.Error}")));
             return result.IsSuccess;
         }
     }

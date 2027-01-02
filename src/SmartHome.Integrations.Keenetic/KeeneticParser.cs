@@ -1,5 +1,6 @@
 using SmartHome.Core.Network;
 using System.Text.RegularExpressions;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Integrations.Keenetic;
 
@@ -14,7 +15,7 @@ public static partial class KeeneticParser
     public static IReadOnlyList<NetworkHost> Hosts(string answer)
     {
         var hosts = HostHeader().Split(answer).Skip(1).Select(Host).ToList();
-        return hosts.Count > 0 ? hosts : throw new InvalidDataException("no clients in the answer of the router");
+        return hosts.Count > 0 ? hosts : throw new InvalidDataException(T($"no clients in the answer of the router"));
     }
 
     /// <summary> <c>show ip policy</c>. </summary>
@@ -25,7 +26,7 @@ public static partial class KeeneticParser
     {
         var lines = block.Split('\n');
         var level = lines.FirstOrDefault(x => x.TrimStart().StartsWith("mac:", StringComparison.Ordinal))?.IndexOf(':')
-                    ?? throw new InvalidDataException("a client without a MAC in the answer of the router");
+                    ?? throw new InvalidDataException(T($"a client without a MAC in the answer of the router"));
         var fields = lines.Where(x => x.IndexOf(':') == level).DistinctBy(x => x[..level]).ToDictionary(x => x[..level].Trim(), x => x[(level + 1)..].Trim());
 
         return new NetworkHost(fields["mac"].Replace(":", "").ToUpperInvariant(),

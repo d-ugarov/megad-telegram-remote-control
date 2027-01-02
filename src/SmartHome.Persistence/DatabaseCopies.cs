@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Globalization;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Persistence;
 
@@ -91,7 +92,7 @@ internal sealed class DatabaseCopies(DatabaseLocation location, IOptions<Storage
         using var command = copy.CreateCommand();
         command.CommandText = "PRAGMA quick_check(1)";
         if (command.ExecuteScalar() is not "ok" and var problem)
-            throw new InvalidDataException($"the database is damaged ({problem}), the previous copies are kept");
+            throw new InvalidDataException(T($"the database is damaged ({problem}), the previous copies are kept"));
     }
 
     /// <summary> Oldest first. </summary>

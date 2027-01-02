@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using SmartHome.Core.Common;
 using SmartHome.Core.Storage;
 using System.Threading.Channels;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Meters;
 
@@ -19,7 +20,7 @@ public sealed class MeterPersistence(IHomeStorage storage, ILogger<MeterPersiste
     {
         var write = new Write(meter, days, new TaskCompletionSource<OperationResult>(TaskCreationOptions.RunContinuationsAsynchronously));
         if (!queue.Writer.TryWrite(write))
-            write.Done.TrySetResult(OperationResult.Failed("the server is stopping"));
+            write.Done.TrySetResult(OperationResult.Failed(T($"the server is stopping")));
 
         return write.Done.Task;
     }

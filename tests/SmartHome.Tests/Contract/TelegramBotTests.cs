@@ -42,6 +42,16 @@ public class TelegramBotTests
     }
 
     [Test]
+    public async Task EventOfAGroup_WithoutText_NoAnswer()
+    {
+        Telegram.SendText(HomeServerFactory.OwnerId, null);
+        await owner.SendTextAsync();
+        await Task.Delay(300);
+
+        Assert.That(Telegram.Calls.Count(x => x.Method == "sendMessage"), Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task Stranger_GetsNoAnswer()
     {
         Telegram.SendText(HomeServerFactory.StrangerId, "/dashboard");

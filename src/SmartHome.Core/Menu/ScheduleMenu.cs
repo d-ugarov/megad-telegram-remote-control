@@ -2,6 +2,7 @@ using SmartHome.Core.Automations;
 using SmartHome.Core.Entities;
 using SmartHome.Core.Home;
 using System.Globalization;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Core.Menu;
 
@@ -27,8 +28,8 @@ public sealed class ScheduleMenu(HomeModel home, AutomationEngine engine, HouseC
 
         var paragraphs = new List<string>();
         if (engine.VacationUntil is { } until)
-            paragraphs.Add($"🏖 Vacation until {Day(until)}: schedules turn nothing on, turning off goes on.");
-        paragraphs.Add(runs.Count == 0 ? MenuTexts.NothingScheduled : "Next runs:");
+            paragraphs.Add(T($"🏖 Vacation until {Day(until)}: schedules turn nothing on, turning off goes on."));
+        paragraphs.Add(runs.Count == 0 ? MenuTexts.NothingScheduled : T($"Next runs:"));
 
         var buttons = runs.Select(x => new MenuButton(RunText(x.Run!), new MenuAction.OpenRun(x.Rule.Automation.Id, x.Rule.Index))).ToList();
         buttons.AddRange(Schedules.Select(x => new MenuButton($"{(engine.IsOn(x.Id) ? MenuTexts.AutomationOn : MenuTexts.AutomationOff)} {x.Name}",
@@ -53,25 +54,25 @@ public sealed class ScheduleMenu(HomeModel home, AutomationEngine engine, HouseC
 
         var paragraphs = new List<string> {$"{When(action.Due)} — {AutomationEngine.Describe(rule.Commands)}"};
         if (action.Due != run.Time)
-            paragraphs.Add($"Moved from {Time(run.Time)} of the schedule.");
+            paragraphs.Add(T($"Moved from {Time(run.Time)} of the schedule."));
         if (run.Skip)
-            paragraphs.Add("Skipped once.");
+            paragraphs.Add(T($"Skipped once."));
         if (engine.VacationUntil is { } until && action.Due < clock.StartOf(until) && rule.Commands.Any(x => x.State == OnOff.On))
-            paragraphs.Add("Vacation: turning on is skipped.");
-        paragraphs.Add("Changes are for this run only.");
+            paragraphs.Add(T($"Vacation: turning on is skipped."));
+        paragraphs.Add(T($"Changes are for this run only."));
 
         MenuButton Change(string text, RunChange change) => new(text, new MenuAction.ChangeRun(automationId, ruleIndex, run.Time, change));
 
         var buttons = new List<MenuButton>
                       {
-                          Change("−1 h", RunChange.EarlierHour),
-                          Change("−15 min", RunChange.EarlierQuarter),
-                          Change("+15 min", RunChange.LaterQuarter),
-                          Change("+1 h", RunChange.LaterHour),
-                          run.Skip ? Change("▶️ Do not skip", RunChange.Unskip) : Change("⏭ Skip once", RunChange.Skip),
+                          Change(T($"−1 h"), RunChange.EarlierHour),
+                          Change(T($"−15 min"), RunChange.EarlierQuarter),
+                          Change(T($"+15 min"), RunChange.LaterQuarter),
+                          Change(T($"+1 h"), RunChange.LaterHour),
+                          run.Skip ? Change(T($"▶️ Do not skip"), RunChange.Unskip) : Change(T($"⏭ Skip once"), RunChange.Skip),
                       };
         if (action.Due != run.Time || run.Skip)
-            buttons.Add(Change("↺ As scheduled", RunChange.Reset));
+            buttons.Add(Change(T($"↺ As scheduled"), RunChange.Reset));
 
         return new MenuPage(rule.Automation.Name, paragraphs, buttons,
                             [new MenuButton(MenuTexts.BackButton, new MenuAction.Schedules()), new MenuButton(MenuTexts.DashboardButton, new MenuAction.Dashboard())]);
@@ -88,18 +89,18 @@ public sealed class ScheduleMenu(HomeModel home, AutomationEngine engine, HouseC
     public MenuPage RenderVacation()
     {
         var text = engine.VacationUntil is { } until
-            ? $"Until {Day(until)}: schedules turn nothing on, turning off goes on. From that day they work as usual."
-            : "No vacation. During a vacation schedules turn nothing on, turning off goes on.";
+            ? T($"Until {Day(until)}: schedules turn nothing on, turning off goes on. From that day they work as usual.")
+            : T($"No vacation. During a vacation schedules turn nothing on, turning off goes on.");
 
         var buttons = new List<MenuButton>
                       {
-                          new("+1 day", new MenuAction.ChangeVacation(VacationChange.PlusDay)),
-                          new("+1 week", new MenuAction.ChangeVacation(VacationChange.PlusWeek)),
+                          new(T($"+1 day"), new MenuAction.ChangeVacation(VacationChange.PlusDay)),
+                          new(T($"+1 week"), new MenuAction.ChangeVacation(VacationChange.PlusWeek)),
                       };
         if (engine.VacationUntil != null)
         {
-            buttons.Add(new MenuButton("−1 day", new MenuAction.ChangeVacation(VacationChange.MinusDay)));
-            buttons.Add(new MenuButton("✖️ End the vacation", new MenuAction.ChangeVacation(VacationChange.End)));
+            buttons.Add(new MenuButton(T($"−1 day"), new MenuAction.ChangeVacation(VacationChange.MinusDay)));
+            buttons.Add(new MenuButton(T($"✖️ End the vacation"), new MenuAction.ChangeVacation(VacationChange.End)));
         }
 
         return new MenuPage(MenuTexts.Vacation, [text], buttons,
@@ -129,7 +130,7 @@ public sealed class ScheduleMenu(HomeModel home, AutomationEngine engine, HouseC
     private string RunText(DelayedAction action)
     {
         var run = (DelayedWork.Run)action.Work;
-        var marks = run.Skip ? " (skipped)" : action.Due != run.Time ? " (moved)" : "";
+        var marks = run.Skip ? T($" (skipped)") : action.Due != run.Time ? T($" (moved)") : "";
         return $"{When(action.Due)} — {AutomationEngine.Describe(run.Rule.Commands)}{marks}";
     }
 
@@ -138,11 +139,9 @@ public sealed class ScheduleMenu(HomeModel home, AutomationEngine engine, HouseC
     {
         var day = clock.DateOf(time);
         var today = clock.Today;
-        var name = day == today ? "today" : day == today.AddDays(1) ? "tomorrow" : Day(day);
+        var name = day == today ? T($"today") : day == today.AddDays(1) ? T($"tomorrow") : Day(day);
         return $"{name} {Time(time)}";
     }
 
     private string Time(DateTimeOffset time) => clock.ToLocal(time).ToString("HH:mm", CultureInfo.InvariantCulture);
-
-    private static string Day(DateOnly day) => day.ToString("ddd d MMM", CultureInfo.InvariantCulture);
 }

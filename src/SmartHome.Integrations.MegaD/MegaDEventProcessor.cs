@@ -8,6 +8,7 @@ using SmartHome.Core.Rules;
 using SmartHome.Core.State;
 using SmartHome.Core.Valves;
 using System.Net;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Integrations.MegaD;
 
@@ -65,7 +66,7 @@ internal sealed class MegaDEventProcessor(
         if (!bindings.Controllers.TryGetValue(controllerId, out var controller))
         {
             logger.LogWarning("Request of an unknown controller {Controller}: {Query}", controllerId, raw);
-            events.Publish(new DeviceEventReceived($"megad/{controllerId}", $"unknown controller, {raw}", DeviceEventKind.Unknown));
+            events.Publish(new DeviceEventReceived($"megad/{controllerId}", T($"unknown controller, {raw}"), DeviceEventKind.Unknown));
             return false;
         }
 
@@ -83,18 +84,20 @@ internal sealed class MegaDEventProcessor(
                 return await ProcessPortAsync(binding, port, raw, cancellationToken);
 
             case MegaDRequest.Port port when bindings.FindValveRelay(controller, port.Number) is var (valve, command):
-                var relay = $"{valve.Valve.Name}, {command.ToString().ToLowerInvariant()} relay: {Output(port.Output)}";
+                var relay = command == ValveCommand.Open
+                    ? T($"{valve.Valve.Name}, open relay: {Output(port.Output)}")
+                    : T($"{valve.Valve.Name}, close relay: {Output(port.Output)}");
                 events.Publish(new DeviceEventReceived(controller.Name, relay, DeviceEventKind.LeakProtection));
                 if (port.Output == OnOff.Off)
                     valves.OnPulseFinished(valve.Valve, command);
                 return false;
 
             case MegaDRequest.Port port when controller.HardwareInputs.Contains(port.Number):
-                events.Publish(new DeviceEventReceived(controller.Name, $"hardware input, {raw}", DeviceEventKind.LeakProtection));
+                events.Publish(new DeviceEventReceived(controller.Name, T($"hardware input, {raw}"), DeviceEventKind.LeakProtection));
                 return false;
 
             default:
-                events.Publish(new DeviceEventReceived(controller.Name, $"not handled, {raw}", DeviceEventKind.Regular));
+                events.Publish(new DeviceEventReceived(controller.Name, T($"not handled, {raw}"), DeviceEventKind.Regular));
                 return false;
         }
     }
@@ -111,7 +114,7 @@ internal sealed class MegaDEventProcessor(
 
             case EntityType.Button:
             case EntityType.Sensor:
-                var press = $"{entity.Name}: {Press(port.Press)}{(port.Counter is { } cnt ? $", cnt {cnt}" : "")}";
+                var press = $"{entity.Name}: {Press(port.Press)}{(port.Counter is { } cnt ? T($", cnt {cnt}") : "")}";
                 events.Publish(new DeviceEventReceived(binding.Controller.Name, press, Kind(binding), entity));
                 return entity.Type == EntityType.Button && await rules.HandleAsync(entity, port.Press, cancellationToken);
 
@@ -123,13 +126,13 @@ internal sealed class MegaDEventProcessor(
 
             // The meters off: reported as master did, as an input without a binding.
             case EntityType.Meter when !meters.IsAvailable:
-                events.Publish(new DeviceEventReceived(binding.Controller.Name, $"not handled, {raw}", DeviceEventKind.Regular));
+                events.Publish(new DeviceEventReceived(binding.Controller.Name, T($"not handled, {raw}"), DeviceEventKind.Regular));
                 return false;
 
             // Only reported. The count of a request is not the controller's word - anyone in the network can call /megad: the
             // meters are counted by the reads of the controller (the polling, the pages of the bot).
             case EntityType.Meter:
-                events.Publish(new DeviceEventReceived(binding.Controller.Name, $"{entity.Name}: {Press(port.Press)}, cnt {port.Counter}", DeviceEventKind.Meter, entity));
+                events.Publish(new DeviceEventReceived(binding.Controller.Name, $"{entity.Name}: {Press(port.Press)}{T($", cnt {port.Counter}")}", DeviceEventKind.Meter, entity));
                 return false;
 
             default:
@@ -148,18 +151,18 @@ internal sealed class MegaDEventProcessor(
 
     private static string Press(PressKind press) => press switch
     {
-        PressKind.Press => "press",
-        PressKind.Release => "release",
-        PressKind.Click => "click",
-        PressKind.DoubleClick => "double click",
-        PressKind.LongPress => "long press",
+        PressKind.Press => T($"press"),
+        PressKind.Release => T($"release"),
+        PressKind.Click => T($"click"),
+        PressKind.DoubleClick => T($"double click"),
+        PressKind.LongPress => T($"long press"),
         _ => press.ToString(),
     };
 
     private static string Output(OnOff? output) => output switch
     {
-        OnOff.On => "on",
-        OnOff.Off => "off",
+        OnOff.On => T($"on"),
+        OnOff.Off => T($"off"),
         _ => "?",
     };
 }

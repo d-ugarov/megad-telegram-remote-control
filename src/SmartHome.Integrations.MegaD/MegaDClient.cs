@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using System.Collections.Concurrent;
+using static SmartHome.Core.Common.Texts;
 
 namespace SmartHome.Integrations.MegaD;
 
@@ -18,7 +19,7 @@ internal sealed class MegaDClient(IHttpClientFactory httpClientFactory, IOptions
     public async Task<string[]> ReadAllAsync(MegaDController controller, int portCount, CancellationToken cancellationToken)
     {
         var ports = (await SendAsync(controller, "cmd=all", cancellationToken)).Trim().Split(';');
-        return ports.Length >= portCount ? ports : throw new InvalidDataException($"an unexpected answer: {ports.Length} ports of {portCount}");
+        return ports.Length >= portCount ? ports : throw new InvalidDataException(T($"an unexpected answer: {ports.Length} ports of {portCount}"));
     }
 
     /// <summary> <c>cmd=P:V</c>: 0 - off, 1 - on, 2 - toggle. </summary>
@@ -47,7 +48,7 @@ internal sealed class MegaDClient(IHttpClientFactory httpClientFactory, IOptions
         }
         catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException($"no answer in {options.Value.RequestTimeout.TotalSeconds:0.#} s", e);
+            throw new TimeoutException(T($"no answer in {options.Value.RequestTimeout.TotalSeconds:0.#} s"), e);
         }
         finally
         {
