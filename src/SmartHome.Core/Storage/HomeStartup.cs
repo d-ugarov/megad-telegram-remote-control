@@ -124,7 +124,10 @@ internal sealed class StatePersistence(IHomeStorage storage, ILogger<StatePersis
     public Task HandleAsync(HomeEvent homeEvent, CancellationToken cancellationToken)
     {
         if (homeEvent is EntityStateChanged {Current: {Value: OnOffValue value} current} change)
+        {
+            logger.LogInformation("{Entity} is {State} ({Source})", change.EntityId, value.State, current.Source);
             queue.Writer.TryWrite(new StoredState(change.EntityId, value.State, current.Since, current.Source));
+        }
 
         return Task.CompletedTask;
     }

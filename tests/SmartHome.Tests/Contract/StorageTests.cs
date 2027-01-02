@@ -73,9 +73,12 @@ public class StorageTests
         }
         await factory.Network.Telegram.WaitForCallAsync(x => x.Method == "sendMessage" && x.Body["text"]!.GetValue<string>().StartsWith("⚠️ No backup of the database: the database is damaged"),
                                                         description: "a warning");
-        // The last attempt may still be at work.
-        for (var i = 0; i < 100 && Directory.GetFiles(backups, "*.tmp").Length > 0; i++)
+        // The last attempts may still be at work, one after another: half a second without them.
+        for (var (i, quiet) = (0, 0); i < 200 && quiet < 10; i++)
+        {
             await Task.Delay(50);
+            quiet = Directory.GetFiles(backups, "*.tmp").Length > 0 ? 0 : quiet + 1;
+        }
 
         Assert.Multiple(() =>
         {

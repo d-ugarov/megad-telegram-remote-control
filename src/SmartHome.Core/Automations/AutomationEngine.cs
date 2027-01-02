@@ -365,7 +365,7 @@ public sealed class AutomationEngine(
 
         if (run.Skip)
         {
-            logger.LogInformation("Schedule {Rule}: the run at {Time:u} is skipped once", run.Rule, run.Time);
+            logger.LogInformation("Schedule {Rule}: the run at {Time:yyyy-MM-dd HH:mm} is skipped once", run.Rule, clock.ToLocal(run.Time));
             Withhold(WithheldReason.SkippedOnce, run.Rule.Commands);
             return;
         }
@@ -596,7 +596,7 @@ public sealed class AutomationEngine(
         lock (sync)
             pending[action.Key] = action;
 
-        logger.LogInformation("Scheduled {Key} at {Due:u}: {Action}", action.Key, action.Due, Describe(action));
+        logger.LogInformation("Scheduled {Key} at {Due:yyyy-MM-dd HH:mm:ss}: {Action}", action.Key, clock.ToLocal(action.Due), Describe(action));
         await InvokeOperations.InvokeAsync(logger, $"Save scheduled {action.Key}", () => storage.SaveDelayedActionAsync(ToStored(action), CancellationToken.None));
     }
 

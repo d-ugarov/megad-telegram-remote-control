@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SmartHome.Core.Common;
 using SmartHome.Core.Menu;
+using System.Diagnostics;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
@@ -21,6 +22,11 @@ internal sealed class TelegramBotService(
     ILogger<TelegramBotService> logger) : BackgroundService
 {
     private static readonly TimeSpan pollingErrorDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary> Telegram may be out of reach for a day: a line every five seconds would bury everything else. </summary>
+    private static readonly TimeSpan errorLogInterval = TimeSpan.FromMinutes(10);
+
+    private long? errorLoggedAt;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -82,7 +88,11 @@ internal sealed class TelegramBotService(
 
     private async Task OnErrorAsync(ITelegramBotClient bot, Exception exception, HandleErrorSource source, CancellationToken cancellationToken)
     {
-        logger.LogError("Telegram: receive error ({Source}): {Error}", source, exception.Message);
+        if (source != HandleErrorSource.PollingError || errorLoggedAt is not { } loggedAt || Stopwatch.GetElapsedTime(loggedAt) >= errorLogInterval)
+        {
+            errorLoggedAt = Stopwatch.GetTimestamp();
+            logger.LogError("Telegram: receive error ({Source}): {Error}", source, exception.Message);
+        }
 
         // Polling restarts right after the handler returns; without a pause a network outage turns into a busy loop.
         if (source == HandleErrorSource.PollingError)

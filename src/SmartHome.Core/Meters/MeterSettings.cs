@@ -1,6 +1,6 @@
 namespace SmartHome.Core.Meters;
 
-/// <summary> Settings of the meters (appsettings); the meters themselves and their pulse weights are in the house files. </summary>
+/// <summary> Settings of the meters; the meters themselves and their pulse weights are in entities.json. </summary>
 public sealed class MeterSettings
 {
     public const string Section = "Meters";

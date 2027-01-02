@@ -1,20 +1,13 @@
+// Settings of the server: what is turned on, where the data is, whom the bot answers. No secrets: they are in appsettings.json of this directory.
+// Example flat: not a real home. It runs on simulated controllers and a fake bot, nothing leaves the machine.
 {
-  // Example flat: not a real home. Settings and secrets live here; the house itself (controllers, entities, menu,
-  // rules) is in home/*.json. Both run locally on simulated controllers and a fake bot, nothing leaves the machine.
-  // The real home: appsettings of the server, its house files in the private configs repository.
+  // The console, on the server - the system journal: problems and the start. The log files do not depend on it, see nlog.config.
   "Logging": {
     "LogLevel": {
-      "Default": "Trace",
-      "Microsoft": "Warning",
-      "System.Net.Http.HttpClient": "Warning"
+      "Default": "Warning",
+      "Microsoft.Hosting.Lifetime": "Information"
     }
   },
-  "Kestrel": {
-    "Endpoints": {
-      "Http": { "Url": "http://0.0.0.0:5075" }
-    }
-  },
-  "HomeConfigDirectory": "home",
   // The state of the house and scheduled actions; on the server - outside the deployed files.
   "Storage": {
     "DatabasePath": "data/home.db"
@@ -45,12 +38,10 @@
     "Enabled": false,
     "Address": "192.168.0.1",
     "User": "",
-    "Password": "",
     // SHA256 from "show ssh fingerprint" on the router.
     "HostKeyFingerprint": ""
   },
   "Telegram": {
-    "BotToken": "",
     "AllowedUsers": [ 123456789 ],
     "NotificationChatId": 123456789,
     // A group with topics: a topic per category, the rest goes to the general one, e.g.

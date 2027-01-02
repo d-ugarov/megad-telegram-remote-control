@@ -1,6 +1,6 @@
 namespace SmartHome.Core.Valves;
 
-/// <summary> Settings of the cleaning of bathrooms (appsettings); the buttons are in the house files. </summary>
+/// <summary> Settings of the cleaning of bathrooms; the buttons are in entities.json. </summary>
 public sealed class CleaningSettings
 {
     public const string Section = "Cleaning";

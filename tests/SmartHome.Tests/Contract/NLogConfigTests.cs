@@ -38,7 +38,7 @@ public class NLogConfigTests
     {
         var targets = logs.Configuration!.AllTargets.Where(x => x is not AsyncTargetWrapper).ToList();
 
-        Assert.That(targets, Has.Count.EqualTo(2).And.All.InstanceOf<FileTarget>());
+        Assert.That(targets, Has.Count.EqualTo(3).And.All.InstanceOf<FileTarget>());
     }
 
     [Test]
@@ -54,6 +54,7 @@ public class NLogConfigTests
 
         var app = Read("app-*.log");
         var requests = Read("requests-*.log");
+        var problems = Read("problems-*.log");
 
         Assert.Multiple(() =>
         {
@@ -65,6 +66,8 @@ public class NLogConfigTests
             Assert.That(app, Does.Not.Contain("GET /megad/2"));
             Assert.That(requests, Does.Contain("GET /megad/2?pt=21 | Response: 200"));
             Assert.That(requests, Does.Not.Contain("trigger"));
+            Assert.That(problems, Does.Contain("trigger failed").And.Contain("boom").And.Contain("framework warning"));
+            Assert.That(problems.Split('\n'), Has.None.Contains("trigger trace").And.None.Contains("Application started").And.None.Contains("GET /megad/2"));
         });
     }
 

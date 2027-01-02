@@ -54,7 +54,7 @@ public static class ConfigCheck
         {
             using var factory = new LogFactory {ThrowConfigExceptions = true};
             // Loaded into the factory: its targets are known only then. Nothing is written, so no log file is created.
-            factory.Configuration = new XmlLoggingConfiguration(Path.Combine(AppContext.BaseDirectory, "nlog.config"), factory);
+            factory.Configuration = new XmlLoggingConfiguration(ConfigFiles.NLog, factory);
             var directories = factory.Configuration.AllTargets.OfType<FileTarget>()
                                      .Select(x => Path.GetDirectoryName(Path.GetFullPath(x.FileName.Render(LogEventInfo.CreateNullEvent())))!)
                                      .Distinct()

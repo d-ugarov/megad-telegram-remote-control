@@ -11,7 +11,7 @@ using SmartHome.Persistence;
 if (args.Contains(ConfigCheck.Argument))
     return await ConfigCheck.RunAsync(() => Build(args.Where(x => x != ConfigCheck.Argument).ToArray(), log: false), Console.Out);
 
-var logger = LogManager.Setup().LoadConfigurationFromAppSettings().GetCurrentClassLogger();
+var logger = LogManager.Setup().LoadConfigurationFromFile(ConfigFiles.NLog).GetCurrentClassLogger();
 
 try
 {
@@ -44,7 +44,7 @@ static WebApplication Build(string[] args, bool log)
 {
     var builder = WebApplication.CreateBuilder(args);
 
-    builder.Configuration.AddHomeFiles();
+    builder.Configuration.AddConfigFiles();
     builder.UseDefaultListenAddress();
     builder.Host.UseSystemd();
     // A service that cannot be created stops the server at the start, not at the first press that needs it.

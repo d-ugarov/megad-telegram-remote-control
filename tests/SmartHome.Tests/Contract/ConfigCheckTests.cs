@@ -16,9 +16,11 @@ public class ConfigCheckTests
     public void SetUp()
     {
         directory = TempDirectory.Create();
-        Directory.CreateDirectory(Path.Combine(directory, "home"));
+        Directory.CreateDirectory(Path.Combine(directory, ConfigFiles.DefaultDirectory));
         foreach (var file in House.Example.Files)
-            File.Copy(file, Path.Combine(directory, "home", Path.GetFileName(file)));
+            File.Copy(file, Path.Combine(directory, ConfigFiles.DefaultDirectory, Path.GetFileName(file)));
+        File.WriteAllText(Path.Combine(directory, ConfigFiles.DefaultDirectory, ConfigFiles.Settings), "{}");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "repo-nlog.config"), Path.Combine(directory, ConfigFiles.DefaultDirectory, "nlog.config"));
         Directory.CreateDirectory(Path.Combine(directory, "data"));
     }
 
@@ -35,7 +37,27 @@ public class ConfigCheckTests
             Assert.That(output, Does.Contain("OK: the server would start").And.Contain("Logs: ").And.Contain("26 entities").And.Contain("home.db, will be created"));
             Assert.That(exitCode, Is.Zero);
             Assert.That(Directory.GetFileSystemEntries(Path.Combine(directory, "data")), Is.Empty, "the database is not created");
-            Assert.That(Directory.GetFileSystemEntries(directory).Select(Path.GetFileName), Is.EquivalentTo(new[] {"home", "data"}), "no logs");
+            Assert.That(Directory.GetFileSystemEntries(directory).Select(Path.GetFileName), Is.EquivalentTo(new[] {ConfigFiles.DefaultDirectory, "data"}), "no logs");
+        });
+    }
+
+    /// <summary> As on the server: the files of the home as they are in the repository, the secrets apart. </summary>
+    [Test]
+    public async Task RealHome_WithTheSecrets_Ok()
+    {
+        House.Real.EnsureAvailable();
+        foreach (var file in House.Real.Files.Append(House.Real.SettingsFile))
+            File.Copy(file, Path.Combine(directory, ConfigFiles.DefaultDirectory, Path.GetFileName(file)), overwrite: true);
+        var settings = Settings();
+        foreach (var (id, _, _) in House.Real.Devices)
+            settings[$"MegaD__Controllers__{id}__Password"] = House.TestPassword;
+
+        var (exitCode, output) = await RunAsync(settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(output, Does.Contain("OK: the server would start"));
+            Assert.That(exitCode, Is.Zero);
         });
     }
 
@@ -78,7 +100,7 @@ public class ConfigCheckTests
     [Test]
     public async Task HouseFileMissing_Failed()
     {
-        File.Delete(Path.Combine(directory, "home", "devices.json"));
+        File.Delete(Path.Combine(directory, ConfigFiles.DefaultDirectory, "devices.json"));
 
         var (exitCode, output) = await RunAsync(Settings());
 

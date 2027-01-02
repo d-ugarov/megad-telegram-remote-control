@@ -29,7 +29,7 @@
 
   <ItemGroup>
     <None Update="TestData\**" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\src\SmartHome.Host\nlog.config" Link="TestData\repo-nlog.config" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\SmartHome.Host\configs\nlog.config" Link="TestData\repo-nlog.config" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

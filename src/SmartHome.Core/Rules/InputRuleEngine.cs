@@ -39,12 +39,14 @@ public sealed class InputRuleEngine(
         var snapshot = await state.ReadAsync(gateway, home.EntitiesReadOnPress(button.Id), cancellationToken, skipUnavailable: true);
 
         var handled = false;
+        var isFired = false;
 
         foreach (var rule in rules)
         {
             if (!rule.Presses.Contains(press) || rule.Condition?.IsMet(snapshot) == false)
                 continue;
 
+            isFired = true;
             logger.LogDebug("{Button} {Press}: rule fired ({Condition})", button.Id, press, rule.Condition?.ToString() ?? "no condition");
 
             foreach (var action in rule.Actions)
@@ -63,6 +65,9 @@ public sealed class InputRuleEngine(
             if (rule.IsFinal)
                 break;
         }
+
+        if (!isFired)
+            logger.LogDebug("{Button} {Press}: no rule fired", button.Id, press);
 
         return handled;
     }

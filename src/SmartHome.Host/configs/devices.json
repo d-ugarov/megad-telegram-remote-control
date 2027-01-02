@@ -6,7 +6,6 @@
       "1": {
         "Name": "MegaD-1",
         "Address": "http://192.168.0.11",
-        "Password": "sec",
         "HardwareInputs": [ 6, 15 ],
         "Ports": {
           "0": "button.hall",
@@ -27,7 +26,6 @@
       "2": {
         "Name": "MegaD-2",
         "Address": "http://192.168.0.12",
-        "Password": "sec",
         "Ports": {
           "0": "button.living_room",
           "1": "button.living_room_2",

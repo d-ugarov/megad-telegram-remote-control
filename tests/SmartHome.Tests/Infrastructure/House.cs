@@ -22,7 +22,7 @@ public sealed record TimedCommand(string At, string Days, PortRef Relay, bool On
 /// Input of the reference tests: house files (<c>devices.json</c>, <c>entities.json</c>, <c>automations.json</c>),
 /// controller states (<c>cmd=all</c> snapshots, Cron pages <c>cf=7</c>) and golden files.
 /// <list type="bullet">
-/// <item><see cref="Example"/> - the example flat of the repo (<c>src/SmartHome.Host/home</c>), always available.</item>
+/// <item><see cref="Example"/> - the example flat of the repo (<c>src/SmartHome.Host/configs</c>), always available.</item>
 /// <item><see cref="Real"/> - the owner's home, kept in the private configs repository next to this one
 /// (or the <c>SMART_HOME_CONFIGS</c> directory). Its tests are ignored when the repository is not there.</item>
 /// </list>
@@ -59,7 +59,10 @@ public sealed class House
     public string HomeDirectory { get; }
     public string GoldenDirectory { get; }
 
-    public IEnumerable<string> Files => Host.HomeFiles.Names.Select(x => Path.Combine(HomeDirectory, x));
+    /// <summary> What the house is; without the settings of the server - a test makes its own. </summary>
+    public IEnumerable<string> Files => Host.ConfigFiles.House.Select(x => Path.Combine(HomeDirectory, x));
+
+    public string SettingsFile => Path.Combine(HomeDirectory, Host.ConfigFiles.Settings);
 
     public IEnumerable<(string Id, string Name, string Url)> Devices =>
         Controllers().Select(x => (x.Key, x.Value!["Name"]!.GetValue<string>(), x.Value["Address"]!.GetValue<string>()));
@@ -163,7 +166,7 @@ public sealed class House
 
         return new House("example",
                          unavailableReason: null,
-                         Path.Combine(RepositoryDirectory(), "src", "SmartHome.Host", "home"),
+                         Path.Combine(RepositoryDirectory(), "src", "SmartHome.Host", "configs"),
                          id => snapshots[id]!.GetValue<string>(),
                          _ => null,
                          Path.Combine(ProjectDirectory(), "Golden"));

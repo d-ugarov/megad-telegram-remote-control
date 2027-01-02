@@ -1,6 +1,6 @@
 namespace SmartHome.Core.Automations;
 
-/// <summary> Settings of automations (appsettings); the automations themselves are in the house files. </summary>
+/// <summary> Settings of automations; the automations themselves are in automations.json. </summary>
 public sealed class AutomationSettings
 {
     public const string Section = "Automation";

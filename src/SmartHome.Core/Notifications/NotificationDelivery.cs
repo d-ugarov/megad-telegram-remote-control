@@ -104,7 +104,7 @@ internal sealed class NotificationSender(NotificationQueue queue, INotificationC
             {
                 var isLate = isRepeat || timeProvider.GetElapsedTime(since) > lateAfter;
                 var message = isLate ? notification with {Text = $"{notification.Text}\n\n🕒 {Time(notification.Time)}, delivered late"} : notification;
-                if (await SendAsync(message, stoppingToken) != NotificationDeliveryStatus.Unreachable)
+                if (await SendAsync(message, stoppingToken, isRepeat) != NotificationDeliveryStatus.Unreachable)
                     break;
 
                 if (timeProvider.GetElapsedTime(since) > RetryFor)
@@ -119,7 +119,7 @@ internal sealed class NotificationSender(NotificationQueue queue, INotificationC
         }
     }
 
-    private async Task<NotificationDeliveryStatus> SendAsync(Notification notification, CancellationToken stoppingToken)
+    private async Task<NotificationDeliveryStatus> SendAsync(Notification notification, CancellationToken stoppingToken, bool isRepeat = false)
     {
         NotificationDelivery delivery;
         try
@@ -133,11 +133,11 @@ internal sealed class NotificationSender(NotificationQueue queue, INotificationC
 
         stoppingToken.ThrowIfCancellationRequested();
 
-        // Without the stack for a channel that is down: it goes on for hours, every minute.
+        // A channel that is down goes on for hours: without the stack, and a warning only once for what must get through.
         if (delivery.Status == NotificationDeliveryStatus.Rejected)
             logger.LogError(delivery.Error, "Notification rejected: {Text}", notification.Text);
         else if (delivery.Status == NotificationDeliveryStatus.Unreachable)
-            logger.LogWarning("Notification not sent ({Error}): {Text}", delivery.Error?.Message, notification.Text);
+            logger.Log(notification.IsImportant && !isRepeat ? LogLevel.Warning : LogLevel.Debug, "Notification not sent ({Error}): {Text}", delivery.Error?.Message, notification.Text);
 
         return delivery.Status;
     }

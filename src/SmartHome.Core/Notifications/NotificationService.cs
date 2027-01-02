@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SmartHome.Core.Common;
 using SmartHome.Core.Entities;
@@ -23,13 +24,18 @@ public sealed record Notification(string Text, NotificationCategory Category, IR
 /// Repeats of a leak sensor are counted, not sent one by one (<see cref="NotificationBursts"/>).
 /// </summary>
 internal sealed class NotificationService(NotificationQueue queue, NotificationBursts bursts, HomeModel home, HouseClock clock, NotificationPreferences preferences,
-                                          IOptions<NotificationSettings> settings)
+                                          IOptions<NotificationSettings> settings, ILogger<NotificationService> logger)
     : IHomeEventHandler
 {
     public Task HandleAsync(HomeEvent homeEvent, CancellationToken cancellationToken)
     {
         if (Format(homeEvent) is not { } text)
             return Task.CompletedTask;
+
+        // Also what is turned down or repeated: the log is the only place where all of it is.
+        // A warning - also the end of a problem, so that both are found in one place.
+        var isProblem = text.Contains('⚠') || text.StartsWith("🚨", StringComparison.Ordinal) || text.StartsWith('✅');
+        logger.Log(isProblem ? LogLevel.Warning : LogLevel.Information, "{Category}: {Text}", Category(homeEvent), text);
 
         if (Burst(homeEvent) is var (key, repeats) && !bursts.Start(key, count => Create(homeEvent, repeats(count))))
             return Task.CompletedTask;

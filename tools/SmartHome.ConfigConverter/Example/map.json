@@ -1,5 +1,5 @@
 {
-  // Conversion of the example flat (master-appsettings.json → src/SmartHome.Host/home).
+  // Conversion of the example flat (master-appsettings.json → src/SmartHome.Host/configs).
   "Ports": {
     "1/0": "button.hall",
     "1/1": "button.kitchen",

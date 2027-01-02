@@ -71,6 +71,24 @@ public class HealthTests
         });
     }
 
+    /// <summary> Nobody watches the log: what went wrong, and that it is over, must be found by the level alone. </summary>
+    [Test]
+    public async Task Log_TheProblemAndItsEndAreWarnings_AQuietHourHasALine()
+    {
+        await StartAsync();
+        factory.Network.Devices["2"].IsOffline = true;
+        await PollAsync(5);
+        factory.Network.Devices["2"].IsOffline = false;
+        await PollAsync(1);
+        await WaitUntilAsync(() => Warnings().Any(x => x.Contains("✅ MegaD-2 answers again")), "the end in the log");
+        time.Advance(TimeSpan.FromHours(1));
+        await WaitUntilAsync(() => log.Records.Any(x => x.Text.StartsWith("Alive")), "a sign of life");
+
+        Assert.That(Warnings(), Has.Some.Contains("⚠️ MegaD-2 does not answer"));
+
+        List<string> Warnings() => log.Records.Where(x => x.Level >= LogLevel.Warning).Select(x => x.Text).ToList();
+    }
+
     [Test]
     public async Task ShortDrop_NotReported()
     {

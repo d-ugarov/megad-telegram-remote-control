@@ -20,7 +20,11 @@ internal sealed class StatePollingService(
     /// <summary> How often a device that is down is read, also when the polling is off: until it is found back, presses that need it do nothing. </summary>
     private static readonly TimeSpan recoveryInterval = TimeSpan.FromSeconds(3);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(PollAsync(stoppingToken), RecoverAsync(stoppingToken));
+    /// <summary> Without a line for this long nobody could tell a quiet night from a hung server. </summary>
+    private static readonly TimeSpan aliveInterval = TimeSpan.FromHours(1);
+
+    // A failure of either stops the server, as of any background service, and systemd starts it again.
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken) => await await Task.WhenAny(PollAsync(stoppingToken), RecoverAsync(stoppingToken));
 
     private async Task PollAsync(CancellationToken stoppingToken)
     {
@@ -33,11 +37,18 @@ internal sealed class StatePollingService(
         }
 
         using var timer = new PeriodicTimer(interval, timeProvider);
+        var toldAt = timeProvider.GetTimestamp();
 
         do
         {
             await state.ReadAsync(gateway, home.Entities, stoppingToken);
             state.CompleteFirstReading();
+
+            if (timeProvider.GetElapsedTime(toldAt) >= aliveInterval)
+            {
+                toldAt = timeProvider.GetTimestamp();
+                logger.LogInformation("Alive, the devices are read; memory: {Memory} MB", Environment.WorkingSet / 1_000_000);
+            }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }

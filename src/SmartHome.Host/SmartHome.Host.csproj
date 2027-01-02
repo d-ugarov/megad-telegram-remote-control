@@ -15,12 +15,11 @@
   </ItemGroup>
 
   <!--
-    Configs in the repo describe the example flat for local runs. The server keeps its own appsettings.json (settings
-    and secrets), nlog.config and house files (home/*.json): publish must not ship or overwrite them.
+    Configs in the repo describe the example flat for local runs. The server keeps its own directory: publish must not ship or
+    overwrite it.
   -->
   <ItemGroup>
-    <Content Update="appsettings*.json;home\**" CopyToPublishDirectory="Never" />
-    <Content Update="nlog.config" CopyToOutputDirectory="Always" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings*.json;configs\**" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
 </Project>

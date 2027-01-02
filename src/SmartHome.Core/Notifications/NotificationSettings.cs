@@ -1,6 +1,6 @@
 namespace SmartHome.Core.Notifications;
 
-/// <summary> Settings of the notifications (appsettings); the categories turned down are chosen in the menu. </summary>
+/// <summary> Settings of the notifications; the categories turned down are chosen in the menu. </summary>
 public sealed class NotificationSettings
 {
     public const string Section = "Notifications";
