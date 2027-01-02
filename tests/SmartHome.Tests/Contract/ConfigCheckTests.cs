@@ -51,6 +51,7 @@ public class ConfigCheckTests
         var settings = Settings();
         foreach (var (id, _, _) in House.Real.Devices)
             settings[$"MegaD__Controllers__{id}__Password"] = House.TestPassword;
+        settings["Keenetic__Password"] = House.TestPassword;
 
         var (exitCode, output) = await RunAsync(settings);
 
