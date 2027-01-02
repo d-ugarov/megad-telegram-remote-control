@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="SmartHome.Tests" />
+    <ProjectReference Include="..\..\src\SmartHome.Core\SmartHome.Core.csproj" />
+  </ItemGroup>
+
+</Project>

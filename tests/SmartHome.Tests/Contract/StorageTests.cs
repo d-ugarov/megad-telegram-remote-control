@@ -1,0 +1,136 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using SmartHome.Tests.Infrastructure;
+
+namespace SmartHome.Tests.Contract;
+
+/// <summary> The database of the house: created at the first start, copied once a day, old copies removed. </summary>
+[NonParallelizable]
+public class StorageTests
+{
+    [Test]
+    public async Task Backup_AtStartAndOnceADay_LastOnesKept()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero));
+        await using var factory = new HomeServerFactory(House.Example, new Dictionary<string, string?> {["Storage:BackupCount"] = "2"},
+                                                        services => services.AddSingleton<TimeProvider>(time));
+        using var client = factory.CreateClient();
+        var backups = Path.Combine(factory.DataDirectory, "backup");
+
+        await WaitForFilesAsync(backups, 1);
+        var first = Files(backups);
+        time.Advance(TimeSpan.FromHours(23));
+        await Task.Delay(300);
+        var sameDay = Files(backups);
+        time.Advance(TimeSpan.FromHours(2));
+        await WaitForFilesAsync(backups, 2);
+        time.Advance(TimeSpan.FromHours(25));
+        await WaitUntilAsync(() => !Files(backups).Contains(first.Single()));
+        var kept = Files(backups);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first, Is.EqualTo(new[] {"home-20261010-120000.db"}));
+            Assert.That(sameDay, Is.EqualTo(first));
+            // The hourly check falls anywhere within the hour the clock was moved by: only the days are fixed.
+            Assert.That(kept.Select(x => x[..13]), Is.EqualTo(new[] {"home-20261011", "home-20261012"}));
+            Assert.That(Tables(Path.Combine(backups, kept[^1])), Does.Contain("EntityStates").And.Contain("DelayedActions"), "a working copy of the database");
+        });
+    }
+
+    [Test]
+    public async Task DatabaseDamaged_GoodCopiesKept_OwnerNotified()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero));
+        await using var factory = new HomeServerFactory(House.Example, new Dictionary<string, string?> {["Storage:BackupCount"] = "2"},
+                                                        services => services.AddSingleton<TimeProvider>(time));
+        using var client = factory.CreateClient();
+        var backups = Path.Combine(factory.DataDirectory, "backup");
+        await WaitForFilesAsync(backups, 1);
+        var good = Files(backups);
+        await File.WriteAllTextAsync(Path.Combine(backups, "home-20261009-120000.db.tmp"), "left by a copy cut short");
+
+        // A bad sector: the third page is garbage. What is still in the journal goes to the file first.
+        var file = Path.Combine(factory.DataDirectory, "home.db");
+        await using (var connection = new SqliteConnection($"Data Source={file};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var checkpoint = connection.CreateCommand();
+            checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+            await checkpoint.ExecuteScalarAsync();
+        }
+        await using (var stream = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            stream.Position = 2 * 4096;
+            await stream.WriteAsync(Enumerable.Repeat((byte)0xA5, 4096).ToArray());
+        }
+
+        for (var hour = 0; hour < 72; hour += 5)
+        {
+            time.Advance(TimeSpan.FromHours(5));
+            await Task.Delay(50);
+        }
+        await factory.Network.Telegram.WaitForCallAsync(x => x.Method == "sendMessage" && x.Body["text"]!.GetValue<string>().StartsWith("⚠️ No backup of the database: the database is damaged"),
+                                                        description: "a warning");
+        // The last attempts may still be at work, one after another: half a second without them.
+        for (var (i, quiet) = (0, 0); i < 200 && quiet < 10; i++)
+        {
+            await Task.Delay(50);
+            quiet = Directory.GetFiles(backups, "*.tmp").Length > 0 ? 0 : quiet + 1;
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Files(backups), Is.EqualTo(good));
+            Assert.That(Directory.GetFiles(backups, "*.tmp"), Is.Empty);
+            Assert.That(factory.Network.Telegram.Calls.Count(x => x.Body["text"]?.GetValue<string>().StartsWith("⚠️ No backup") == true), Is.LessThanOrEqualTo(4), "once a day");
+        });
+    }
+
+    [Test]
+    public async Task DatabaseUnavailable_HouseStillWorks_OwnerNotified()
+    {
+        var notDatabase = TempDirectory.Create();
+        await using var factory = new HomeServerFactory(House.Example, new Dictionary<string, string?> {["Storage:DatabasePath"] = notDatabase});
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/megad/1?pt=0&click=1");
+        var notification = await factory.Network.Telegram.WaitForCallAsync(x => x.Method == "sendMessage" && x.Body["text"]!.GetValue<string>().StartsWith("⚠️"),
+                                                                           description: "a warning");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((int)response.StatusCode, Is.EqualTo(200), "the rules work as in master");
+            Assert.That(factory.Network.Commands, Is.Not.Empty);
+            Assert.That(notification.Body["text"]!.GetValue<string>(), Does.StartWith("⚠️ Database unavailable, the state is kept in memory only"));
+        });
+        TempDirectory.Delete(notDatabase);
+    }
+
+    private static string[] Files(string directory) =>
+        Directory.Exists(directory) ? Directory.GetFiles(directory, "*.db").Select(Path.GetFileName).OfType<string>().Order().ToArray() : [];
+
+    private static List<string> Tables(string file)
+    {
+        using var connection = new SqliteConnection($"Data Source={file};Mode=ReadOnly;Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+        using var reader = command.ExecuteReader();
+
+        var tables = new List<string>();
+        while (reader.Read())
+            tables.Add(reader.GetString(0));
+        return tables;
+    }
+
+    private static Task WaitForFilesAsync(string directory, int count) => WaitUntilAsync(() => Files(directory).Length >= count);
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!condition())
+            await Task.Delay(20, timeout.Token);
+    }
+}

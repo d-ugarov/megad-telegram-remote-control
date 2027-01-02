@@ -1,0 +1,87 @@
+// Converted from the config of master by SmartHome.ConfigConverter; edited by hand from now on.
+// Entities of the house and the bot menu.
+{
+  "Home": {
+    "Entities": [
+      { "Id": "button.hall", "Name": "Hall switch", "Type": "Button" },
+      { "Id": "button.kitchen", "Name": "Kitchen switch", "Type": "Button" },
+      { "Id": "button.bathroom", "Name": "Bathroom switch", "Type": "Button" },
+      { "Id": "button.bedroom_left", "Name": "Bedroom switch left", "Type": "Button" },
+      { "Id": "button.bedroom_right", "Name": "Bedroom switch right", "Type": "Button" },
+      { "Id": "sensor.bathroom_leak", "Name": "Leak sensor", "Type": "Sensor", "Icons": { "On": "🔴", "Off": "🔘" } },
+      { "Id": "light.hall", "Name": "Hall light", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "light.kitchen", "Name": "Kitchen light", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "light.kitchen_apron", "Name": "Kitchen apron", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "light.bathroom", "Name": "Bathroom light", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "light.bathroom_mirror", "Name": "Bathroom mirror light", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "group.bathroom_light", "Name": "Bathroom light (any)", "Type": "Group", "Members": [ "light.bathroom", "light.bathroom_mirror" ] },
+      { "Id": "fan.bathroom", "Name": "Bathroom fan", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "02:00:00" },
+      { "Id": "power.main_contactor", "Name": "Main contactor", "Type": "Switch", "ConfirmOff": true },
+      { "Id": "valve.bathroom", "Name": "Bathroom water", "Type": "Valve" },
+      { "Id": "button.living_room", "Name": "Living room switch", "Type": "Button" },
+      { "Id": "button.living_room_2", "Name": "Living room switch 2", "Type": "Button" },
+      { "Id": "light.living_room_chandelier", "Name": "Living room chandelier", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "light.living_room_spots", "Name": "Living room spots", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "light.bedroom", "Name": "Bedroom light", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "light.bedroom_night", "Name": "Bedroom night light", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" }, "AutoOffAfter": "08:00:00" },
+      { "Id": "heater.floor", "Name": "Floor heating", "Type": "Switch", "Icons": { "On": "🟢", "Off": "🔘" } },
+      { "Id": "meter.bathroom_cold_water", "Name": "Bathroom, cold", "Type": "Meter", "Meter": { "Resource": "ColdWater", "PulseWeight": 0.01 } },
+      { "Id": "meter.bathroom_hot_water", "Name": "Bathroom, hot", "Type": "Meter", "Meter": { "Resource": "HotWater", "PulseWeight": 0.01 } },
+      { "Id": "meter.electricity_day", "Name": "Electricity, day (T1)", "Type": "Meter", "Meter": { "Resource": "Electricity" } },
+      { "Id": "meter.electricity_night", "Name": "Electricity, night (T2)", "Type": "Meter", "Meter": { "Resource": "Electricity" } }
+    ],
+    "Menu": [
+      {
+        "Id": "rooms",
+        "Title": "🏠 Rooms",
+        "Pages": [
+          { "Id": "hall", "Title": "Hall", "Items": [ { "Entity": "light.hall", "Label": "Light" } ] },
+          {
+            "Id": "kitchen",
+            "Title": "Kitchen",
+            "Items": [ { "Entity": "light.kitchen", "Label": "Light" }, { "Entity": "light.kitchen_apron", "Label": "Apron" } ]
+          },
+          {
+            "Id": "bathroom",
+            "Title": "Bathroom",
+            "Pages": [
+              {
+                "Id": "bathroom_water",
+                "Title": "💧 Water",
+                "Items": [
+                  { "Entity": "sensor.bathroom_leak" },
+                  { "Entity": "valve.bathroom", "Label": "Open valves", "Valve": "Open" },
+                  { "Entity": "valve.bathroom", "Label": "Close valves", "Valve": "Close" },
+                  { "Entity": "valve.bathroom", "Label": "Cleaning", "Cleaning": true }
+                ]
+              }
+            ],
+            "Items": [ { "Entity": "light.bathroom", "Label": "Light" }, { "Entity": "fan.bathroom", "Label": "Fan" } ]
+          },
+          {
+            "Id": "living_room",
+            "Title": "Living room",
+            "Items": [ { "Entity": "light.living_room_chandelier" }, { "Entity": "light.living_room_spots" } ]
+          },
+          {
+            "Id": "bedroom",
+            "Title": "Bedroom",
+            "Items": [ { "Entity": "light.bedroom", "Label": "Light" }, { "Entity": "light.bedroom_night", "Label": "Night light" } ]
+          }
+        ]
+      },
+      { "Id": "now_on", "Title": "✔️ Now on", "ListSwitches": "On" },
+      {
+        "Id": "engineering",
+        "Title": "🛠 Engineering",
+        "Items": [
+          { "Entity": "power.main_contactor" },
+          { "Entity": "heater.floor" },
+          { "Entity": "sensor.bathroom_leak" },
+          { "Entity": "valve.bathroom", "Label": "Valves open", "Valve": "Open" },
+          { "Entity": "valve.bathroom", "Label": "Valves close", "Valve": "Close" }
+        ]
+      }
+    ]
+  }
+}
