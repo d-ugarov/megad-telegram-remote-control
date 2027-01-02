@@ -97,6 +97,22 @@ public class ConfigCheckTests
         });
     }
 
+    /// <summary> A password left as it is in the template is a password for the validation. </summary>
+    [Test]
+    public async Task PlaceholderLeftInTheSecrets_Failed()
+    {
+        var settings = Settings();
+        settings["MegaD__Controllers__2__Password"] = "<secret>";
+
+        var (exitCode, output) = await RunAsync(settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(output, Does.Contain("ERROR MegaD:Controllers:2:Password is not filled in"));
+            Assert.That(exitCode, Is.EqualTo(1));
+        });
+    }
+
     [Test]
     public async Task HouseFileMissing_Failed()
     {

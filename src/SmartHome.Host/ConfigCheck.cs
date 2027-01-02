@@ -25,6 +25,9 @@ public static class ConfigCheck
 {
     public const string Argument = "--check";
 
+    /// <summary> What stands for a secret in the template of appsettings.json. </summary>
+    private const string Placeholder = "<secret>";
+
     /// <returns> The exit code: 0 - the server would start. </returns>
     public static async Task<int> RunAsync(Func<WebApplication> build, TextWriter output)
     {
@@ -36,6 +39,7 @@ public static class ConfigCheck
         {
             await using var app = build();
 
+            errors.AddRange(app.Configuration.AsEnumerable().Where(x => x.Value == Placeholder).Select(x => $"{x.Key} is not filled in: {Placeholder}"));
             await app.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync();
             output.WriteLine(app.Services.GetRequiredService<HomeModel>().Describe());
 
